@@ -91,7 +91,9 @@ class AnthropicProvider(Provider):
 
 
 class OpenAIProvider(Provider):
+    """OpenAI chat format. Also used for Google Gemini through its OpenAI-compatible endpoint."""
     name = "openai"
+    base_url = "https://api.openai.com/v1"
 
     def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
         self.api_key, self.model, self.timeout, self.transport = api_key, model, timeout, transport
@@ -106,11 +108,11 @@ class OpenAIProvider(Provider):
                 if spec:
                     body["tools"] = spec
                 try:
-                    r = client.post("https://api.openai.com/v1/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
+                    r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
                 except httpx.HTTPError as e:
-                    raise ProviderError(f"Could not reach OpenAI: {type(e).__name__}") from e
+                    raise ProviderError(f"Could not reach {self.name}: {type(e).__name__}") from e
                 if r.status_code != 200:
-                    raise ProviderError(f"OpenAI returned status {r.status_code}")
+                    raise ProviderError(f"{self.name} returned status {r.status_code}")
                 data = r.json()
                 usage = data.get("usage", {})
                 result.input_tokens += usage.get("prompt_tokens") or 0
@@ -133,6 +135,11 @@ class OpenAIProvider(Provider):
         return result
 
 
+class GeminiProvider(OpenAIProvider):
+    name = "gemini"
+    base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+
 def build_provider(s: Settings, transport: httpx.BaseTransport | None = None) -> Provider | None:
     """Returns None when no AI key is configured (setup mode)."""
     choice = s.ai_provider.lower()
@@ -140,4 +147,6 @@ def build_provider(s: Settings, transport: httpx.BaseTransport | None = None) ->
         return AnthropicProvider(s.anthropic_api_key, s.anthropic_model, s.ai_timeout_seconds, transport)
     if choice in ("openai", "auto") and s.openai_api_key:
         return OpenAIProvider(s.openai_api_key, s.openai_model, s.ai_timeout_seconds, transport)
+    if choice in ("gemini", "auto") and s.gemini_api_key:
+        return GeminiProvider(s.gemini_api_key, s.gemini_model, s.ai_timeout_seconds, transport)
     return None

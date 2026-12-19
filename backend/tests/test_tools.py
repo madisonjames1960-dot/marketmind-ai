@@ -167,3 +167,21 @@ def test_search_my_chats_only_finds_own(client):
     other = db.query(User).filter(User.email == "b@example.com").one()
     assert run_tool(ToolContext(db=db, user=other), "search_my_chats", {"query": "gold"})["matches"] == []
     db.close()
+
+
+def test_gemini_uses_google_endpoint_and_tools(logged_in):
+    from app.ai.providers import GeminiProvider, build_provider
+    from app.core.config import Settings
+    seen = []
+
+    def handler(req):
+        seen.append(str(req.url))
+        assert req.headers["authorization"] == "Bearer g-key"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "hi from gemini"}}]})
+
+    p = build_provider(Settings(gemini_api_key="g-key", anthropic_api_key="", openai_api_key=""), httpx.MockTransport(handler))
+    assert isinstance(p, GeminiProvider) and p.model == "gemini-2.5-flash"
+    app.dependency_overrides[get_provider] = lambda: p
+    r = logged_in.post("/api/ai/chat", json={"message": "hello"}).json()
+    assert r["reply"]["content"] == "hi from gemini"
+    assert seen[0] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"

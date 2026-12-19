@@ -54,7 +54,7 @@ SETUP_MODE_REPLY = """**Setup mode — the AI model is not connected yet.**
 
 I received your message and routed it to the **{agent_name}**{letter_note}. But no AI key has been added to the server, so I can't give a real answer yet. I won't make one up.
 
-To switch on real answers, the owner adds an `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`) to the backend settings. Everything else — saving your chats, choosing the right specialist, logging — is already working."""
+To switch on real answers, the owner adds an AI key to the backend settings: `GEMINI_API_KEY` (free from Google AI Studio), `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. Everything else — saving your chats, choosing the right specialist, logging — is already working."""
 
 
 def _local_time(tz: str) -> str:

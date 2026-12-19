@@ -6,7 +6,7 @@
 
 | Service | Why | Cost | Status |
 |---|---|---|---|
-| Anthropic (Claude) **or** OpenAI | Real AI answers in chat | Pay per use (small) | Code ready — awaiting your key |
+| Google Gemini (free tier) **or** Anthropic (Claude) **or** OpenAI | Real AI answers in chat | Gemini: free with daily limits. Claude/OpenAI: pay per use | Code ready — awaiting your key |
 | Vercel | Hosts the website | Free | Awaiting your account |
 | Render | Hosts the backend | Free | Awaiting your account |
 | Neon | PostgreSQL database | Free | Awaiting your account |

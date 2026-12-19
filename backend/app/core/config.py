@@ -24,11 +24,13 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     # AI providers — leave keys empty to run in clearly-labelled "setup mode"
-    ai_provider: str = "auto"  # auto | anthropic | openai | none
+    ai_provider: str = "auto"  # auto | anthropic | openai | gemini | none
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
+    gemini_api_key: str = ""  # free key from aistudio.google.com/apikey
+    gemini_model: str = "gemini-2.5-flash"
     ai_timeout_seconds: float = 60.0
     ai_max_history: int = 20
 
