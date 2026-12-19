@@ -172,6 +172,26 @@ async def upload_small(request: Request, filename: str, user: User = Depends(get
     return _summary(_add_file(db, user, request, _safe_name(filename), bytes(data), None))
 
 
+class ClientTokenIn(BaseModel):
+    type: str
+    payload: dict
+
+
+@router.post("/client-token")
+def client_token(body: ClientTokenIn, user: User = Depends(get_current_user)):
+    """The browser asks here before putting a big file (over 4 MB) straight into the private file store.
+    The permission only covers this user's own folder, PDF/text/CSV files, and the size limit."""
+    if not blob.configured():
+        raise HTTPException(503, "The private file store isn't connected yet, so only files up to 4 MB work.")
+    if body.type != "blob.generate-client-token":
+        raise HTTPException(400, "Unsupported request.")
+    pathname = str(body.payload.get("pathname") or "")
+    if not pathname.startswith(blob.user_prefix(user.id)) or ".." in pathname or len(pathname) > 300 or "//" in pathname:
+        raise HTTPException(403, "This file can't be stored there.")
+    max_bytes = get_settings().academy_max_file_mb * 1024 * 1024
+    return {"type": "blob.generate-client-token", "clientToken": blob.client_token(pathname, max_bytes)}
+
+
 class StoredFileIn(BaseModel):
     blob_url: str = Field(max_length=1000)
     filename: str = Field(min_length=1, max_length=255)

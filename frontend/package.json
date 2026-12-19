@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.0",
     "geist": "^1.10.0",
     "lucide-react": "^1.94.0",
     "next": "^16.5.3",

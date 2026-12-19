@@ -21,7 +21,7 @@ export const NAV: NavItem[] = [
   { key: "strategy", label: "Strategy Lab", href: "/app/strategy", icon: FlaskConical, phase: 5,
     blurb: "Backtest strategies with real fees, spreads and slippage. Walk-forward and out-of-sample tests catch strategies that only look good on paper." },
   { key: "academy", label: "Academy", href: "/app/academy", icon: BookOpen, phase: 4,
-    blurb: "Send YouTube links, PDFs and notes. MarketMind turns them into clear rules it can test — never straight into live trading." },
+    blurb: "Add YouTube links, PDFs, notes and data files. MarketMind writes study notes, pulls out strategies and makes your library searchable — never straight into trading." },
   { key: "risk", label: "Risk Centre", href: "/app/risk", icon: ShieldHalf, phase: 7,
     blurb: "Loss limits, exposure, drawdown and the emergency stop. Runs without any AI, so it keeps working if the AI is down." },
   { key: "journal", label: "Journal", href: "/app/journal", icon: NotebookPen, phase: 7,
@@ -29,4 +29,4 @@ export const NAV: NavItem[] = [
   { key: "settings", label: "Settings", href: "/app/settings", icon: Settings, phase: 1, blurb: "Your profile, timezone, currency and AI answer style." },
 ];
 
-export const CURRENT_PHASE = 3;
+export const CURRENT_PHASE = 4;

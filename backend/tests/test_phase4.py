@@ -483,3 +483,23 @@ def test_long_material_gets_notes_per_part_and_one_joined_summary(logged_in, fak
     assert det["notes"]["summary"] == "Joined summary."
     assert len(det["notes"]["key_ideas"]) == 1  # same idea from each part kept once
     assert len(det["strategy_specs"]) == 1  # same strategy from each part kept once
+
+
+def test_browser_upload_permission_only_covers_this_users_folder(logged_in, fake):
+    import base64 as b64
+    import hmac as hm
+    me = logged_in.get("/api/auth/me").json()["id"]
+    r = logged_in.post("/api/academy/client-token", json={"type": "blob.generate-client-token",
+                                                          "payload": {"pathname": f"academy/{me}/book.pdf", "multipart": True}})
+    assert r.status_code == 200, r.text
+    tok = r.json()["clientToken"]
+    assert tok.startswith(f"vercel_blob_client_{STORE}_") and TOKEN not in tok
+    sig, payload = b64.b64decode(tok.split("_", 4)[4]).decode().split(".", 1)
+    assert sig == hm.new(TOKEN.encode(), payload.encode(), "sha256").hexdigest()
+    p = json.loads(b64.b64decode(payload))
+    assert p["pathname"] == f"academy/{me}/book.pdf" and p["maximumSizeInBytes"] == 25 * 1024 * 1024 and "application/pdf" in p["allowedContentTypes"]
+    for bad in ["academy/someone/book.pdf", f"academy/{me}/../x.pdf", "book.pdf"]:
+        assert logged_in.post("/api/academy/client-token", json={"type": "blob.generate-client-token", "payload": {"pathname": bad}}).status_code == 403
+    no_csrf = logged_in.post("/api/academy/client-token", json={"type": "blob.generate-client-token", "payload": {"pathname": f"academy/{me}/a.pdf"}},
+                             headers={"x-mm-client": ""})
+    assert no_csrf.status_code == 403

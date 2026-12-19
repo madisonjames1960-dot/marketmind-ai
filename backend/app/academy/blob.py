@@ -1,6 +1,11 @@
 """Private Vercel Blob store for original files. Only the backend and the website's
 upload route hold the store key; files are never public."""
+import base64
+import hashlib
+import hmac
+import json
 import re
+import time
 from urllib.parse import quote, urlparse
 
 import httpx
@@ -94,3 +99,19 @@ def delete(urls: list[str]) -> None:
         raise BlobError(f"Could not reach the file store ({type(e).__name__}).") from e
     if r.status_code != 200:
         raise BlobError(f"The file store returned status {r.status_code}.")
+
+
+ALLOWED_UPLOAD_TYPES = ["application/pdf", "text/plain", "text/markdown", "text/csv", "application/vnd.ms-excel"]
+
+
+def client_token(pathname: str, max_bytes: int, minutes: int = 10) -> str:
+    """A short-lived permission for the browser to upload ONE file to this exact folder,
+    signed with the store key (same format as Vercel's own @vercel/blob library).
+    The store key itself never leaves the server."""
+    tok = _token()
+    payload = base64.b64encode(json.dumps({
+        "allowedContentTypes": ALLOWED_UPLOAD_TYPES, "maximumSizeInBytes": max_bytes, "addRandomSuffix": True,
+        "pathname": pathname, "validUntil": int((time.time() + minutes * 60) * 1000),
+    }, separators=(",", ":")).encode()).decode()
+    sig = hmac.new(tok.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"vercel_blob_client_{store_id()}_" + base64.b64encode(f"{sig}.{payload}".encode()).decode()

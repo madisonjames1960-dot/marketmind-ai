@@ -12,6 +12,7 @@ const TOOL_LABELS: Record<string, string> = {
   compare_markets: "Market comparison", check_meme_token: "Meme coin safety check", search_news: "News",
   get_social_discussions: "Social discussions", get_weekly_outlook: "Weekly outlook", get_market_score: "Market score",
   get_economic_calendar: "Economic calendar",
+  search_knowledge_base: "Your Academy library", list_academy_sources: "Academy sources", get_strategy_spec: "Strategy form",
   calculate_position_size: "Position-size calculator", update_my_preferences: "Updated preferences",
 };
 
