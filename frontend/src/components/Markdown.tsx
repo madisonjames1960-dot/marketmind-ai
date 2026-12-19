@@ -4,12 +4,13 @@ import { Fragment, type ReactNode } from "react";
 
 function inline(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g;
+  const re = /(\*\*[^*]+\*\*|(?<![\w*])\*[^*\s][^*]*?\*(?![\w*])|(?<!\w)_[^_\s][^_]*?_(?!\w)|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]+)/g;
   let last = 0, i = 0, m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const t = m[0], k = `${key}-${i++}`;
     if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
+    else if (t.startsWith("*") || t.startsWith("_")) out.push(<em key={k}>{t.slice(1, -1)}</em>);
     else if (t.startsWith("`")) out.push(<code key={k}>{t.slice(1, -1)}</code>);
     else if (t.startsWith("[")) {
       const [, label, href] = t.match(/\[([^\]]+)\]\((.+)\)/)!;
