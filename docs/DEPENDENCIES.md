@@ -37,12 +37,19 @@ Without an AI key, the chat still works but replies in **"Setup mode"** — a cl
 
 Redis/Celery were not needed: Vercel Cron + the database-backed rate counter handle scheduling on the free plan.
 
-## Phase 4 — Academy
+## Phase 4 — Academy (built)
 
 | Service | Why | Cost |
 |---|---|---|
-| YouTube Data API | Video info | Free |
-| Embeddings (OpenAI or Voyage) | Makes uploaded material searchable | Very cheap |
+| YouTube oEmbed (`youtube.com/oembed`) | Video title and channel; tells us if a video is private | Free, no key |
+| Google Gemini (existing `GEMINI_API_KEY`) | Reads public YouTube videos through Google's official YouTube-link feature (free tier: up to 8 hours of video a day, still a preview feature), reads scanned PDFs, writes study notes and strategy forms | Free tier |
+| Gemini embeddings (`gemini-embedding-001`, 768 numbers) | Meaning search | Free tier |
+| Vercel Blob (private store `marketmind-academy`, connected to `marketmind-api` → `BLOB_READ_WRITE_TOKEN`) | Keeps original files privately; lets the browser upload files over 4 MB | Free on Hobby: 1 GB storage, 2,000 uploads/month, 10 GB transfer. If passed, Blob stops for 30 days — never charges |
+| Neon pgvector extension | Stores search vectors | Included |
+| Python `pypdf` | Reads text from PDFs | Free library |
+| npm `@vercel/blob` | Browser upload of big files | Free library |
+
+The YouTube Data API key was not needed. Captions are never downloaded or scraped.
 
 ## Phase 6 — Brokers
 

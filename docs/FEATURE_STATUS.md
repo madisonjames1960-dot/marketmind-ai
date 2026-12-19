@@ -1,4 +1,4 @@
-# Feature Status — Phase 3 (20 Dec 2026)
+# Feature Status — Phase 4 (20 Dec 2026)
 
 | Feature | Status |
 |---|---|
@@ -17,8 +17,7 @@
 | Model call log (provider, model, time, tokens, errors) | ✅ Fully implemented |
 | Mobile layout (bottom menu, "More" sheet, chat drawer) | ✅ Fully implemented |
 | Docker file | ⚠️ Written, not build-tested (Docker isn't running in the build workspace) |
-| Weekly intelligence, scoring, market regimes | ❌ Phase 3 |
-| Academy, Strategy Lab, Brokers, Trading, Risk engine, Journal | ❌ Phases 4–7 |
+| Strategy Lab, Brokers, Trading, Risk engine, Journal | ❌ Phases 5–7 |
 
 ## Phase 2 — Market Research
 
@@ -59,3 +58,25 @@
 | 3 new AI tools: weekly outlook, market score explanation, economic calendar (18 tools total) | ✅ Fully implemented |
 
 **Tests:** 95 backend tests pass (auth, security, settings, AI routing, tool loop, every tool). Website builds with no type errors. Full click-through tested in a real browser on desktop and phone with zero errors.
+
+## Phase 4 — Academy
+
+| Feature | Status |
+|---|---|
+| Add a YouTube link: link checked, title and channel from YouTube oEmbed, private/removed videos refused | ✅ Built and tested |
+| Video read by Gemini through Google's official YouTube-link feature, 20-minute pieces, real `[MM:SS]` times; no scraping of captions | ✅ Built and tested with a fake Gemini — ⏳ first real video still to be checked live |
+| Video can't be read → "Paste the transcript" (times kept) | ✅ Built and tested |
+| Upload PDF, TXT, MD, CSV. Type checked from the file's first bytes, size limits (4 MB direct, 25 MB through the file store) | ✅ Built and tested |
+| Text PDFs read by code (pypdf) with page numbers; scanned PDFs (up to 14 MB) read by Gemini | ✅ Built and tested |
+| CSV files: rows, columns, ranges and averages worked out by code (no AI) | ✅ Built and tested |
+| Paste notes / your own strategy | ✅ Built and tested |
+| Private Vercel Blob store keeps originals; browser upload for files over 4 MB uses a short-lived permission for the user's own folder only; deleting a source deletes its file | ✅ Built and tested with a fake store — ⏳ real upload of a file over 4 MB still to be checked live |
+| Study notes: summary, key ideas, trading rules, indicator settings, entry/exit, risk principles, claims without proof, markets — each with page or video time | ✅ Built and tested (fake Gemini) |
+| Strategy forms: 10 parts, missing parts marked "Missing", completeness % by code, unverified claimed results shown separately, you can fill in or correct parts | ✅ Built and tested |
+| 7 checks before a strategy could trade; only "rules complete" can pass now; status is always research only (database check) | ✅ Built and tested |
+| Search: by meaning (Gemini embeddings + pgvector) and by words (Postgres full text), merged; works with words only if the AI is down | ✅ Built and tested |
+| 3 AI tools (21 total): search library with citations, list sources, show strategy form; outputs marked as untrusted | ✅ Built and tested |
+| Work is done in small steps while the Academy page is open (each step under the 120-second website limit); free AI limit → waits and retries | ✅ Built and tested |
+| Academy page and source page (desktop + phone layout) | ✅ Built; website builds with no errors — ⏳ signed-in click-through on the live site |
+
+**Tests:** 123 backend tests pass (28 new for Phase 4). Website builds with no type errors.

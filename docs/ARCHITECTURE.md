@@ -19,7 +19,7 @@ MarketMind AI has four main parts:
  ┌──────────────────────┐
  │  Brain (Backend)     │  Does all the real work: logins, AI chat,
  │  [Python FastAPI]    │  research, scoring, risk checks, trading
- │                      │  Hosted on Render (free to start)
+ │                      │  Hosted on Vercel (free)     
  └───┬──────────┬───────┘
      │          │
      ▼          ▼
@@ -66,10 +66,10 @@ The backend is **one app** split into clear sections. This keeps hosting cheap a
 | `ai` | AI chat + the "model switchboard" that lets us swap AI providers | 1 ✅ (foundation) |
 | `audit` | Permanent record of important actions | 1 ✅ |
 | `health` | Shows whether the system is working | 1 ✅ |
-| `market` | Market data, instrument list (what can be researched vs traded) | 2 |
-| `research` | Web search, news, social media, source checking | 2 |
-| `intelligence` | Weekly report, 100-point market scores, market mood (regime) | 3 |
-| `academy` | YouTube links, PDFs, notes → organised knowledge | 4 |
+| `market` | Market data, instrument list (what can be researched vs traded) | 2 ✅ |
+| `research` | Web search, news, social media, source checking | 2 ✅ |
+| `intelligence` | Weekly report, 100-point market scores, market mood (regime) | 3 ✅ |
+| `academy` | YouTube links, PDFs, notes, CSV → study notes, strategy forms, searchable library | 4 ✅ |
 | `strategy` | Backtesting and strategy testing | 5 |
 | `brokers` | Broker connections (read-only first) | 6 |
 | `risk` | Risk engine — the safety guard. **No AI inside it.** | 7 |
@@ -126,12 +126,28 @@ In Phase 1 you can see the mode switch, but only Research Only can be selected. 
 - Broker keys (Phase 6) will be encrypted and only the execution section can open them. The AI chat can never see them.
 - Web pages, social posts, documents and video transcripts are treated as **untrusted**. They can never give the AI orders.
 
-## 8. Hosting (free to start)
+## 8. The Academy (Phase 4)
+
+```
+Add (YouTube link / file / pasted text)
+   → Read:    video → Gemini (official YouTube link, 20-min pieces) · PDF → pypdf (scanned → Gemini) · CSV → code profile
+   → Notes:   Gemini writes notes + strategy forms from the text only (text wrapped as untrusted <material>)
+   → Search:  text cut into ~1,400-character pieces → Gemini embeddings (pgvector) + Postgres word search
+   → Ready:   library page, strategy forms (research only), AI tools that cite page / video time
+```
+
+- Work runs in **small steps**: the page calls `POST /api/academy/sources/{id}/process` again and again. Each step does one slow thing (one AI call or one download) so it finishes inside Vercel's limits. A lease in `meta.lease_until` stops two tabs working on the same source. If the page closes, work pauses and continues next time.
+- Code, not AI, decides: completeness %, which checks pass, that a strategy can never trade (status `research_only` is enforced by a database check).
+- Originals live in a **private** Blob store. Files ≤ 4 MB go through the backend; bigger files go straight from the browser to Blob with a 10-minute permission signed by the backend for `academy/<user id>/` only. The store key never reaches the browser.
+- The AI model is never trained on the library. The chat reads it through tools when asked.
+
+## 9. Hosting (free to start)
 
 | Part | Where | Cost |
 |---|---|---|
 | Website | Vercel | Free |
-| Backend | Render web service | Free (sleeps after 15 min idle — first load can take ~50 seconds) |
+| Backend | Vercel (Python function, 5-minute limit per request; the website's proxy allows 2 minutes) | Free |
+| Original Academy files | Private Vercel Blob store | Free (1 GB) |
 | Database | Neon PostgreSQL (with pgvector) | Free |
 | Background jobs + Redis (Phase 3+) | Upstash Redis free tier, or a small VPS | Free / ~$5 per month |
 

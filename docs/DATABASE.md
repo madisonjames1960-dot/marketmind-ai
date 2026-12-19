@@ -37,11 +37,20 @@ The market list itself lives in code (`backend/app/market/universe.py`) so it is
 
 Economic calendar events are cached in `market_cache` (2 hours) and copied into each report.
 
+## Phase 4 tables (built) — migration `0005`
+
+| Table | Holds |
+|---|---|
+| `academy_sources` | Each thing added to the Academy: kind (youtube, pdf, text, csv, note), title, YouTube link or file name, size, link to the private original in Vercel Blob, status and progress, the extracted text or transcript (`[MM:SS]` lines / `[Page N]` markers), study notes (JSON) and which model wrote them, and a `meta` JSON (page count, CSV profile, work state, warnings). |
+| `academy_chunks` | Small pieces (~1,400 characters) of each source's text, with page or video time. `embedding vector(768)` (pgvector, HNSW index, cosine) for meaning search and `tsv` (generated full-text column, GIN index) for word search. |
+| `strategy_specs` | Strategy forms: name, the 10 parts (null = missing), where in the source, unverified claimed results, which parts the user edited, completeness %. Status can only be `research_only` (database check). |
+
+All three belong to a user (`ON DELETE CASCADE`). Deleting a source deletes its chunks and strategies, and the backend deletes its stored original first. The `vector` extension is installed by the migration (`CREATE EXTENSION IF NOT EXISTS vector`).
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 4 | `research_documents`, `research_chunks` (with pgvector embeddings), `video_sources`, `learning_notes` |
 | 5 | `strategy_definitions`, `strategy_versions`, `backtest_runs`, `backtest_trades` |
 | 6 | `connected_accounts`, `encrypted_credentials` (encrypted with a key kept outside the database), `account_permissions` |
 | 7 | `trade_proposals`, `orders` (with unique idempotency key to block duplicate orders), `fills`, `positions`, `paper_orders`, `portfolio_snapshots`, `risk_limits`, `risk_events`, `trade_journal` (append-only) |

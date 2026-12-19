@@ -7,8 +7,8 @@ Each phase is finished, tested and working before the next one starts.
 | **1. Foundation** | Home page, sign up/login, dashboard, database, AI chat, settings, logs | Log in, chat with the AI, change settings | ✅ Built and tested |
 | 2. Market Research | Market data, web/news/social search, instrument list, source checking | Ask for research and get answers with sources | ✅ Built and tested |
 | 3. Weekly Intelligence | 100-point scores, market mood, Sunday report + Monday refresh, alerts | Get a weekly "where to focus" report | ✅ Built and tested |
-| 4. Academy | YouTube links, PDFs, notes → knowledge base | Upload learning material and discuss it | Next |
-| 5. Strategy Lab | Backtests with real costs, walk-forward tests | Test a strategy on past data | Not started |
+| 4. Academy | YouTube links, PDFs, notes, CSV → study notes, strategy forms, searchable library | Upload learning material and discuss it | ✅ Built and tested |
+| 5. Strategy Lab | Backtests with real costs, walk-forward tests | Test a strategy on past data | Next |
 | 6. Broker Connections | MT5, Binance, Coinbase, IBKR (read-only + paper first) | See real balances and positions | Not started |
 | 7. Trading + Risk Engine | Trade proposals, approvals, paper trading, risk engine, emergency stop, journal | Paper trade, then restricted live trading after safety tests | Not started |
 | 8. Optimisation | Strategy health, AI accuracy tracking, advanced analytics | See which strategies are getting weaker | Not started |
@@ -19,5 +19,6 @@ Each phase is finished, tested and working before the next one starts.
 |---|---|
 | 1 | An AI key (Anthropic or OpenAI) to switch on real AI answers. Hosting accounts (Vercel, Render, Neon) to put it online. |
 | 2 | Free market-data and news API keys (list in `DEPENDENCIES.md`). |
+| 4 | Nothing new: uses the existing Gemini key and a free private Vercel Blob store (already created). |
 | 6 | Broker API keys — **read-only first**. Never with withdrawal permission. |
 | 7 | Your final "yes" to switch on live trading, only after all safety tests pass. |
