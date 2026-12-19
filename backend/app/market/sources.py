@@ -108,7 +108,12 @@ def _twelve_http(r: httpx.Response) -> None:
         raise RateLimited("Twelve Data free limit reached (8 requests per minute). Showing the last known data; try again in a minute.")
     if r.status_code in (401, 403):
         raise SourceError("Twelve Data rejected the key. Check TWELVEDATA_API_KEY.")
-    r.raise_for_status()
+    if r.status_code >= 400:
+        try:
+            msg = r.json().get("message")
+        except ValueError:
+            msg = None
+        raise SourceError(f"Twelve Data error {r.status_code}: {str(msg or 'request refused')[:160]}")
 
 
 def _twelve_quote_row(q: dict) -> dict:
