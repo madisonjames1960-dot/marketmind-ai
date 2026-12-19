@@ -50,8 +50,8 @@ UNIVERSE: list[dict] = [
     # Commodities
     {"symbol": "XAUUSD", "name": "Gold", "asset_class": "commodity", "sub_class": "metal", "venue": "OTC spot",
      "data_source": "twelvedata", "data_symbol": "XAU/USD", "quote_currency": "USD", "trading_hours": FX_HOURS, "tick_size": 0.01},
-    {"symbol": "XAGUSD", "name": "Silver", "asset_class": "commodity", "sub_class": "metal", "venue": "OTC spot",
-     "data_source": "twelvedata", "data_symbol": "XAG/USD", "quote_currency": "USD", "trading_hours": FX_HOURS, "tick_size": 0.001},
+    _us("SLV", "Silver (via SLV fund)", "commodity", "metal",
+        "Tracked through the SLV fund, which holds physical silver. Spot silver (XAG/USD) needs a paid data plan."),
     _us("USO", "Crude Oil (via USO fund)", "commodity", "energy", "Tracked through the USO fund, which follows oil futures."),
     _us("UNG", "Natural Gas (via UNG fund)", "commodity", "energy", "Tracked through the UNG fund, which follows gas futures."),
     # Crypto
@@ -109,7 +109,7 @@ def find(query: str) -> dict | None:
     for cand in (q, q.replace("/", ""), q.replace("/", "-"), f"{q}-USD", f"{q}USD"):
         if cand in UNIVERSE_BY_SYMBOL:
             return UNIVERSE_BY_SYMBOL[cand]
-    aliases = {"GOLD": "XAUUSD", "SILVER": "XAGUSD", "OIL": "USO", "CRUDE": "USO", "GAS": "UNG", "NATURALGAS": "UNG",
+    aliases = {"GOLD": "XAUUSD", "SILVER": "SLV", "OIL": "USO", "CRUDE": "USO", "GAS": "UNG", "NATURALGAS": "UNG",
                "BITCOIN": "BTC-USD", "ETHEREUM": "ETH-USD", "SP500": "SPY", "S&P500": "SPY", "NASDAQ": "QQQ", "DOW": "DIA"}
     if q in aliases:
         return UNIVERSE_BY_SYMBOL[aliases[q]]
