@@ -52,10 +52,10 @@
 | Weekly report with all 15 sections; each idea has the 13 required fields | ✅ Fully implemented |
 | "No sufficiently attractive opportunity" when nothing passes (score ≥ 60, clear bias, no event in 48h, reward/risk after costs ≥ 1.5, not meme/exotic) | ✅ Fully implemented |
 | Rolling 7-day vs calendar-week returns shown separately | ✅ Fully implemented |
-| Schedule: Vercel cron 05:00 + 05:20 UTC daily; Sunday (your timezone) = weekly, Monday = refresh, other days = daily | ✅ Implemented — first scheduled run pending |
+| Schedule: Vercel cron 06:00 + 06:20 UTC daily (07:00 Lagos); Sunday (your timezone) = weekly, Monday = refresh, other days = daily | ✅ Implemented — first scheduled run pending |
 | "Update now" builds step by step inside the free data limits (~5 min first time) | ✅ Fully implemented |
 | Invalidated ideas flagged + alert; alerts bell | ✅ Fully implemented |
 | AI writes the summary from the numbers only; report still builds if AI is down | ✅ Fully implemented |
 | 3 new AI tools: weekly outlook, market score explanation, economic calendar (18 tools total) | ✅ Fully implemented |
 
-**Tests:** 93 backend tests pass (auth, security, settings, AI routing, tool loop, every tool). Website builds with no type errors. Full click-through tested in a real browser on desktop and phone with zero errors.
+**Tests:** 95 backend tests pass (auth, security, settings, AI routing, tool loop, every tool). Website builds with no type errors. Full click-through tested in a real browser on desktop and phone with zero errors.

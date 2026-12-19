@@ -32,7 +32,7 @@ Without an AI key, the chat still works but replies in **"Setup mode"** — a cl
 | Service | Why | Cost |
 |---|---|---|
 | Forex Factory public calendar feed (Fair Economy) | Economic calendar | Free, no key |
-| Vercel Cron | Runs the report job daily (05:00 and 05:20 UTC) | Free (Hobby: once per day per job) |
+| Vercel Cron | Runs the report job daily (06:00 and 06:20 UTC) | Free (Hobby: once per day per job) |
 | FRED (US Federal Reserve data) — *optional, not yet connected* | Would let the 15-point macro part be measured | Free key |
 
 Redis/Celery were not needed: Vercel Cron + the database-backed rate counter handle scheduling on the free plan.

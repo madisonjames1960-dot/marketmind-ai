@@ -331,3 +331,26 @@ def test_ai_tools_for_outlook(logged_in, monkeypatch):
     cal_ = run_tool(ctx, "get_economic_calendar", {"currency": "usd", "min_impact": "High"})
     assert cal_["events"][0]["title"] == "NFP"
     db.close()
+
+
+def test_calendar_refetches_when_saved_week_is_over(monkeypatch):
+    db = SessionLocal()
+    past = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+    service._cache_put(db, "calendar", "ff", {"events": [{"title": "Old", "currency": "USD", "time": past, "impact": "High"}], "source": cal.SOURCE})
+    db.commit()
+    future = (datetime.now(timezone.utc) + timedelta(days=2)).astimezone(timezone(timedelta(hours=-5))).isoformat()
+    h = lambda req: httpx.Response(404) if "nextweek" in req.url.path else httpx.Response(200, json=[
+        {"title": "New CPI", "country": "USD", "date": future, "impact": "High"}])
+    c = cal.get_events(db, httpx.MockTransport(h))
+    assert [e["title"] for e in c["events"]] == ["New CPI"]
+    db.close()
+
+
+def test_report_warns_when_calendar_has_no_upcoming_events(logged_in, monkeypatch):
+    monkeypatch.setattr(cal, "get_events", lambda db, transport=None: {"events": [], "source": cal.SOURCE})
+    monkeypatch.setattr(rep, "_headlines", lambda db: ([], None))
+    db = SessionLocal()
+    fill_history(db, ["BTC-USD"], lambda s: series())
+    p = rep.build_report(db, "manual").payload
+    assert any("no upcoming events" in l for l in p["limitations"])
+    db.close()

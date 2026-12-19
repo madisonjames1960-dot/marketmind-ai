@@ -107,6 +107,10 @@ def build_report(db: Session, kind: str, provider=None, now: datetime | None = N
         calendar, events = {"events": [], "source": cal.SOURCE}, []
         limitations.append(f"Economic calendar unavailable ({e}). Event risk may be understated.")
 
+    if not any(datetime.fromisoformat(e["time"]) > now for e in events):
+        limitations.append("The economic calendar shows no upcoming events yet (the feed may not have switched to the new week). "
+                           "Event risk may be understated — check again later.")
+
     news, news_note = _headlines(db)
     if news_note:
         limitations.append(f"News: {news_note}")

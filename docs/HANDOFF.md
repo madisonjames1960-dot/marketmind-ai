@@ -61,12 +61,12 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - Twelve Data free plan: 8 credits/minute, 800/day. A shared per-minute counter in `market_cache` (kind `budget`) prevents going over. Spot silver (XAG/USD) is paid-only, so silver uses the SLV fund.
 - Fundamental & macro score part is **not measured** (no macro source). Adding FRED (free key) would let it be measured — ask the owner first.
 - Reddit not connected (optional free app keys). X is paid — not connected.
-- Vercel Hobby cron runs at most once per day per job; two jobs at 05:00 and 05:20 UTC (`backend/vercel.json`).
+- Vercel Hobby cron runs at most once per day per job; two jobs at 06:00 and 06:20 UTC (07:00 and 07:20 Lagos) — after New York midnight, when the calendar feed switches weeks (`backend/vercel.json`).
 - Render/Supabase free slots are used by other projects — don't create databases there.
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass` locally) · `alembic upgrade head` · `pytest` (93 tests must pass).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass` locally) · `alembic upgrade head` · `pytest` (95 tests must pass).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width before deploying.

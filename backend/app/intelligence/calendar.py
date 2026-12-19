@@ -57,8 +57,13 @@ def _fetch(transport=None) -> list[dict]:
 
 def get_events(db: Session, transport=None) -> dict:
     cached = service._cache_get(db, "calendar", "ff", timedelta(hours=2))
-    if cached:
+    now = datetime.now(timezone.utc)
+    if cached and any(datetime.fromisoformat(e["time"]) > now for e in cached["events"]):
         return cached
+    if cached:  # every saved event is in the past: the feed has rolled to a new week, refetch (at most every 15 min)
+        recent = service._cache_get(db, "calendar", "ff", timedelta(minutes=15))
+        if recent and recent.get("checked_empty"):
+            return recent
     try:
         events = _fetch(transport or service.HTTP_TRANSPORT)
     except SourceError:
@@ -66,7 +71,8 @@ def get_events(db: Session, transport=None) -> dict:
         if old:
             return {**old, "stale": True}
         raise
-    payload = {"events": events, "source": SOURCE, "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    payload = {"events": events, "source": SOURCE, "retrieved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               "checked_empty": not any(datetime.fromisoformat(e["time"]) > now for e in events)}
     service._cache_put(db, "calendar", "ff", payload)
     db.commit()
     return payload
