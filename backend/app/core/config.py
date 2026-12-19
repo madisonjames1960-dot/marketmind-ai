@@ -42,8 +42,13 @@ class Settings(BaseSettings):
     reddit_client_secret: str = ""
     cron_secret: str = ""  # Vercel sends "Authorization: Bearer <CRON_SECRET>" to scheduled jobs
 
+    # Academy (Phase 4)
+    blob_read_write_token: str = ""  # set automatically when the private Vercel Blob store is connected
+    gemini_embedding_model: str = "gemini-embedding-001"
+    academy_max_file_mb: int = 25
+
     # Run database upgrades automatically when the server starts (used on Vercel).
-    auto_migrate: bool = False  # web search for the AI (free tier available)
+    auto_migrate: bool = False
 
     @property
     def is_production(self) -> bool:

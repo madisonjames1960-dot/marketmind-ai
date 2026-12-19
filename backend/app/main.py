@@ -13,6 +13,7 @@ from app.dashboard.router import router as system_router
 from app.settings_api.router import router as settings_router
 from app.market.router import router as market_router
 from app.intelligence.router import router as intelligence_router
+from app.academy.router import router as academy_router
 
 setup_logging()
 settings = get_settings()
@@ -31,7 +32,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="MarketMind AI API",
-    version="0.1.0 (Phase 1)",
+    version="0.4.0 (Phase 4)",
     docs_url=None if settings.is_production else "/api/docs",
     openapi_url=None if settings.is_production else "/api/openapi.json",
     lifespan=lifespan,
@@ -90,5 +91,5 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
 
 
-for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router):
+for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router):
     app.include_router(r, prefix="/api")

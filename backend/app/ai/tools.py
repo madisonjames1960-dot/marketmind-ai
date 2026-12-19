@@ -26,7 +26,7 @@ from app.research import sources as research
 from app.core.config import get_settings
 from app.models import AIConversation, AIMessage, User
 
-CURRENT_PHASE = 3
+CURRENT_PHASE = 4
 
 # Tests set this to a fake transport so no real internet is used.
 HTTP_TRANSPORT: httpx.BaseTransport | None = None
@@ -78,6 +78,9 @@ def get_platform_status(ctx: ToolContext, args: dict) -> dict:
             "x_twitter": "not connected (paid API)",
         },
         "weekly_intelligence": "live: Sunday report, Monday refresh, daily updates (scores from code)",
+        "academy": "live: YouTube links, PDFs, text notes and CSV files become study notes, strategy forms and a searchable library" +
+                   ("" if s.gemini_api_key else " (notes and meaning search need GEMINI_API_KEY; word search works without it)"),
+        "academy_file_store": "connected (private Vercel Blob)" if s.blob_read_write_token else "not connected (files up to 4 MB still work; their originals aren't kept)",
         "backtesting": "not built yet (Phase 5)",
         "risk_engine": "not built yet (Phase 7). Trading is impossible until it is built and tested.",
         "checked_at": _now(),
@@ -288,6 +291,59 @@ def get_economic_calendar(ctx: ToolContext, args: dict) -> dict:
 
 # ----------------------------------------------------------------- maths
 
+def search_knowledge_base(ctx: ToolContext, args: dict) -> dict:
+    """The user's own Academy library: videos, PDFs, notes. Returns passages with where they came from."""
+    from app.academy.search import search
+    from app.models import AcademySource
+    q = str(args.get("query") or "").strip()
+    if not q:
+        return {"error": "Give a question or words to search for."}
+    sid = None
+    if args.get("source_id"):
+        try:
+            sid = uuid.UUID(str(args["source_id"]))
+        except ValueError:
+            return {"error": "That source id isn't valid. Use list_academy_sources to find it."}
+    has_any = ctx.db.scalar(select(AcademySource.id).where(AcademySource.user_id == ctx.user.id).limit(1))
+    if not has_any:
+        return {"results": [], "data_available": False, "note": "The user's Academy library is empty. They can add videos, PDFs and notes on the Academy page."}
+    out = search(ctx.db, ctx.user.id, q, limit=min(int(args.get("limit") or 6), 10), source_id=sid)
+    return {**out, "how_to_cite": "Name the source title and its location (page or video time) for every point you use.",
+            "reminder": "This is the user's study material, not verified fact and not a tested strategy. Your model was not retrained on it."}
+
+
+def list_academy_sources(ctx: ToolContext, args: dict) -> dict:
+    from app.models import AcademySource
+    rows = ctx.db.scalars(select(AcademySource).where(AcademySource.user_id == ctx.user.id).order_by(AcademySource.created_at.desc()).limit(50)).all()
+    if not rows:
+        return {"sources": [], "data_available": False, "note": "The Academy library is empty."}
+    return {"sources": [{"id": str(r.id), "title": r.title, "kind": r.kind, "author": r.author, "status": r.status,
+                         "added": r.created_at.isoformat(timespec="seconds"), "strategies_found": r.meta.get("strategies", 0),
+                         "summary": ((r.notes or {}).get("summary") or "")[:400]} for r in rows]}
+
+
+def get_strategy_spec(ctx: ToolContext, args: dict) -> dict:
+    """A strategy form from the Academy, with missing parts and the checks it hasn't passed."""
+    from app.academy import analyse
+    from app.models import AcademySource, StrategySpec
+    q = ctx.db.query(StrategySpec, AcademySource).join(AcademySource, AcademySource.id == StrategySpec.source_id).filter(StrategySpec.user_id == ctx.user.id)
+    if args.get("strategy_id"):
+        try:
+            q = q.filter(StrategySpec.id == uuid.UUID(str(args["strategy_id"])))
+        except ValueError:
+            return {"error": "That strategy id isn't valid."}
+    elif args.get("name"):
+        q = q.filter(StrategySpec.name.ilike(f"%{str(args['name'])[:80]}%"))
+    rows = q.order_by(StrategySpec.updated_at.desc()).limit(5).all()
+    if not rows:
+        return {"strategies": [], "data_available": False, "note": "No matching strategy in the Academy."}
+    return {"strategies": [{"id": str(sp.id), "name": sp.name, "source": src.title, "where_in_source": sp.fields.get("where"),
+                            "parts": {k: sp.fields.get(k) or "MISSING" for k in analyse.SPEC_KEYS},
+                            "claimed_results_unverified": sp.fields.get("claimed_results"), "completeness_pct": sp.completeness_pct,
+                            "parts_the_user_edited": sp.edited_fields, "checks": analyse.gates(sp.fields),
+                            "status": "research only: untested, cannot trade"} for sp, src in rows]}
+
+
 def calculate_position_size(ctx: ToolContext, args: dict) -> dict:
     """Deterministic: units = (equity × risk%) ÷ |entry − stop|."""
     try:
@@ -388,6 +444,13 @@ TOOLS: list[Tool] = [
          "read", {"type": "object", "properties": {"currency": {"type": "string", "description": "e.g. USD, EUR, GBP"},
                                                     "days": {"type": "integer"}, "min_impact": {"type": "string", "enum": ["High", "Medium", "Low"]}}},
          get_economic_calendar),
+    Tool("search_knowledge_base", "Search the user's own Academy library (YouTube videos, PDFs, notes, CSV summaries they added). Returns passages with the source title and page or video time. Use it whenever the user asks about their videos, books, notes or a strategy they studied.",
+         "read", {"type": "object", "properties": {"query": {"type": "string"}, "source_id": {"type": "string", "description": "Optional: search one source only"},
+                                                    "limit": {"type": "integer"}}, "required": ["query"]}, search_knowledge_base, untrusted_output=True),
+    Tool("list_academy_sources", "List what the user has added to the Academy library, with status, short summary and how many strategies were found.",
+         "read", {"type": "object", "properties": {}}, list_academy_sources, untrusted_output=True),
+    Tool("get_strategy_spec", "Show a strategy form from the Academy: each part (or MISSING), completeness, unverified claimed results and the checks it has not passed. Strategies here are research only.",
+         "read", {"type": "object", "properties": {"name": {"type": "string"}, "strategy_id": {"type": "string"}}}, get_strategy_spec, untrusted_output=True),
     Tool("calculate_position_size", "Exact position size from equity, risk %, entry and stop-loss, with minimum-size and risk-limit checks. Use this instead of doing the maths yourself.",
          "calculate", {"type": "object", "properties": {
              "account_equity": {"type": "number"}, "entry_price": {"type": "number"}, "stop_loss_price": {"type": "number"},

@@ -268,3 +268,82 @@ class Notification(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_notifications_user_time", "user_id", "created_at"),)
+
+
+# ---------------------------------------------------------------- Phase 4: Academy
+
+
+class AcademySource(Base):
+    """One thing the user added to the Academy: a YouTube video, a file or pasted text.
+    The original file (if any) is kept in the private Vercel Blob store; its text lives here."""
+
+    __tablename__ = "academy_sources"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)  # youtube | pdf | text | csv | note
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    url: Mapped[str | None] = mapped_column(String(500))  # YouTube link
+    author: Mapped[str | None] = mapped_column(String(200))  # channel / author when known
+    filename: Mapped[str | None] = mapped_column(String(255))
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    blob_url: Mapped[str | None] = mapped_column(String(1000))  # private original in Vercel Blob
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    step: Mapped[str | None] = mapped_column(String(120))  # plain words shown under the progress bar
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(String(600))
+    text: Mapped[str | None] = mapped_column(Text)  # extracted text or transcript ([MM:SS] lines for video)
+    text_source: Mapped[str | None] = mapped_column(String(40))  # pdf_text | gemini_pdf | gemini_youtube | pasted | file
+    meta: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # page count, CSV profile, work state
+    notes: Mapped[dict | None] = mapped_column(JSONB)  # summary, key ideas, rules, risk principles, unsupported claims
+    notes_by: Mapped[str | None] = mapped_column(String(80))  # which AI model wrote the notes
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        Index("ix_academy_sources_user_time", "user_id", "created_at"),
+        CheckConstraint("kind IN ('youtube','pdf','text','csv','note')", name="ck_academy_kind"),
+        CheckConstraint("status IN ('queued','reading','analysing','indexing','ready','needs_transcript','failed')", name="ck_academy_status"),
+    )
+
+
+class AcademyChunk(Base):
+    """A small piece of a source's text, with where it came from (page or video time).
+    The search vector (embedding) column is managed with SQL because it uses pgvector."""
+
+    __tablename__ = "academy_chunks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("academy_sources.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    location: Mapped[str | None] = mapped_column(String(40))  # "page 12" or "12:34"
+    seconds: Mapped[int | None] = mapped_column(Integer)  # video time in seconds
+    page: Mapped[int | None] = mapped_column(Integer)
+    embedded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (Index("ix_academy_chunks_source_seq", "source_id", "seq", unique=True), Index("ix_academy_chunks_user", "user_id"))
+
+
+class StrategySpec(Base):
+    """A strategy written out in a fixed form. Always research only: it cannot be traded
+    until it passes the Strategy Lab (Phase 5) and paper trading + risk approval (Phase 7)."""
+
+    __tablename__ = "strategy_specs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("academy_sources.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    fields: Mapped[dict] = mapped_column(JSONB, nullable=False)  # the 12 parts; null = missing
+    edited_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)  # parts the user filled in or changed
+    completeness_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="research_only")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        Index("ix_strategy_specs_user", "user_id", "created_at"),
+        CheckConstraint("status IN ('research_only')", name="ck_strategy_status"),
+    )
