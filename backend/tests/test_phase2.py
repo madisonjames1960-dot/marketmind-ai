@@ -118,10 +118,40 @@ def test_forex_quotes_batched_and_cached(keys, monkeypatch):
     assert calls[0].url.params["symbol"].count(",") == service.TWELVE_BATCH - 1  # max 7 per minute-safe batch
     assert sum("price" in q for q in first.values()) == 7
     assert sum(q.get("pending") is True for q in first.values()) == 8  # rest wait for next refresh
-    second = service.get_quotes(db, syms)
-    assert len(calls) == 2 and sum("price" in q for q in second.values()) == 14  # 7 cached + 7 new
+    second = service.get_quotes(db, syms)  # same minute: only 1 credit left of 8
+    assert len(calls) == 2 and calls[1].url.params["symbol"].count(",") == 0
+    assert sum("price" in q for q in second.values()) == 8
     assert all(second[s].get("from_cache") for s in syms[:7])
+    third = service.get_quotes(db, syms)  # budget used up: no request at all
+    assert len(calls) == 2 and sum(q.get("pending") is True for q in third.values()) == 7
     db.close()
+
+
+def test_budget_never_exceeds_free_limit(keys):
+    db = SessionLocal()
+    got = [service.take_twelve_credits(db, 3) for _ in range(5)]
+    assert got == [3, 3, 2, 0, 0] and sum(got) == service.TWELVE_PER_MINUTE
+    db.close()
+
+
+def test_http_429_uses_last_known_price_on_detail(keys, monkeypatch, logged_in):
+    monkeypatch.setattr(service, "HTTP_TRANSPORT", httpx.MockTransport(twelve_handler([])))
+    first = logged_in.get("/api/markets/detail/XAUUSD").json()
+    assert first["quote"]["price"] == 1.1 and first["measurements"]["enough_data"]
+    with engine.begin() as c:
+        c.execute(text("UPDATE market_cache SET fetched_at = now() - interval '7 hours' WHERE kind <> 'budget'"))
+        c.execute(text("DELETE FROM market_cache WHERE kind = 'budget'"))
+    monkeypatch.setattr(service, "HTTP_TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(429, text="Too many requests")))
+    again = logged_in.get("/api/markets/detail/XAUUSD").json()
+    assert again["quote"]["stale"] is True and "8 requests per minute" in again["quote"]["stale_reason"]
+    assert again["measurements"]["enough_data"] and len(again["candles"]) == 100  # old chart kept
+
+
+def test_news_reliability_from_publisher_name_for_aggregator_links(logged_in, keys):
+    ts = int(datetime.now(timezone.utc).timestamp())
+    h = lambda req: httpx.Response(200, json=[{"headline": "x", "url": "https://finnhub.io/api/news?id=9", "source": "Reuters", "datetime": ts}])
+    items = research.finnhub_news(httpx.MockTransport(h))
+    assert items[0]["category"] == research.PUBLISHER
 
 
 def test_missing_key_is_honest(monkeypatch):

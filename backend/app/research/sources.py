@@ -44,8 +44,18 @@ def domain_of(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def classify(url: str) -> str:
+_PUBLISHER_NAMES = {"reuters", "bloomberg", "cnbc", "marketwatch", "financial times", "ft", "wall street journal", "wsj",
+                    "the economist", "barron's", "associated press", "ap", "bbc", "nikkei", "fxstreet", "forexlive", "coindesk",
+                    "the block", "investing.com", "yahoo", "yahoo finance", "businessday", "nairametrics", "kitco", "seeking alpha",
+                    "fortune", "forbes", "axios", "cointelegraph", "decrypt", "benzinga", "motley fool", "morningstar"}
+_AGGREGATORS = ("finnhub.io",)
+
+
+def classify(url: str, publisher: str | None = None) -> str:
     d = domain_of(url)
+    if publisher and (any(d == a or d.endswith("." + a) for a in _AGGREGATORS) or classify(url) == UNVERIFIED):
+        if publisher.strip().lower() in _PUBLISHER_NAMES:
+            return PUBLISHER
 
     def match(lst):
         return any(d == x or d.endswith("." + x) for x in lst)
@@ -117,7 +127,7 @@ def finnhub_news(transport=None, symbol: str | None = None, category: str = "gen
         published = _iso(a.get("datetime"))
         items.append({"title": (a.get("headline") or "")[:300], "url": url, "publisher": a.get("source") or domain_of(url),
                       "published_at": published, "age": age_label(published), "excerpt": (a.get("summary") or "")[:500],
-                      "category": classify(url), "related": [x for x in (a.get("related") or "").split(",") if x][:5]})
+                      "category": classify(url, a.get("source")), "related": [x for x in (a.get("related") or "").split(",") if x][:5]})
     return items
 
 

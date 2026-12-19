@@ -8,13 +8,42 @@ from sqlalchemy.orm import Session
 
 from app.market import sources
 from app.market.analytics import measure
-from app.market.sources import SourceError, SourceNotConfigured
+from app.market.sources import RateLimited, SourceError, SourceNotConfigured
+from sqlalchemy import text
 from app.market.universe import UNIVERSE, UNIVERSE_BY_SYMBOL
 from app.models import MarketCache
 
 QUOTE_TTL = {"coinbase": timedelta(minutes=2), "finnhub": timedelta(minutes=5), "twelvedata": timedelta(minutes=15)}
 DAILY_TTL = timedelta(hours=6)
-TWELVE_BATCH = 7  # stay under the free 8-per-minute limit
+TWELVE_BATCH = 7
+TWELVE_PER_MINUTE = 8  # Twelve Data free plan: 8 credits per minute, 1 credit per symbol
+
+
+def take_twelve_credits(db: Session, wanted: int) -> int:
+    """No key → nothing to spend; the source itself reports "not configured".
+    Shared per-minute budget across all server instances (stored in the database).
+    Returns how many credits we may spend now (0..wanted)."""
+    from app.core.config import get_settings
+    if wanted <= 0:
+        return 0
+    if not get_settings().twelvedata_api_key:
+        return wanted
+    minute = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
+    used = db.execute(text(
+        "INSERT INTO market_cache (kind, key, payload, fetched_at) VALUES ('budget', :k, jsonb_build_object('used', 0), now()) "
+        "ON CONFLICT (kind, key) DO UPDATE SET fetched_at = now() RETURNING (payload->>'used')::int"), {"k": f"twelvedata:{minute}"}).scalar()
+    grant = max(0, min(wanted, TWELVE_PER_MINUTE - (used or 0)))
+    if grant:
+        db.execute(text("UPDATE market_cache SET payload = jsonb_build_object('used', (payload->>'used')::int + :n) "
+                        "WHERE kind='budget' AND key=:k"), {"n": grant, "k": f"twelvedata:{minute}"})
+    db.commit()
+    return grant
+
+
+def _budget_or_raise(db: Session, m: dict) -> None:
+    if m["data_source"] == "twelvedata" or m.get("history_source") == "twelvedata":
+        if take_twelve_credits(db, 1) < 1:
+            raise RateLimited("Free data limit for this minute is used up (Twelve Data: 8 per minute). Try again in a minute.")
 
 # Tests replace this with a fake transport.
 HTTP_TRANSPORT = None
@@ -53,7 +82,15 @@ def get_quote(db: Session, symbol: str) -> dict:
         cached = _cache_get(db, "quote", symbol, QUOTE_TTL[m["data_source"]])
         if cached:
             return {**cached, "from_cache": True}
-    q = _fetch_quote(m)
+    try:
+        if m["data_source"] == "twelvedata":
+            _budget_or_raise(db, m)
+        q = _fetch_quote(m)
+    except SourceError as e:
+        old = _cache_get(db, "quote", symbol, None)
+        if old and not isinstance(e, SourceNotConfigured):
+            return {**old, "from_cache": True, "stale": True, "stale_reason": str(e)}
+        raise
     _cache_put(db, "quote", symbol, q)
     db.commit()
     return {**q, "from_cache": False}
@@ -80,8 +117,11 @@ def get_quotes(db: Session, symbols: list[str]) -> dict[str, dict]:
     others = [m for m in need if m["data_source"] != "twelvedata"]
 
     if twelve:
-        batch, later = twelve[:TWELVE_BATCH], twelve[TWELVE_BATCH:]
+        allowed = take_twelve_credits(db, min(len(twelve), TWELVE_BATCH))
+        batch, later = twelve[:allowed], twelve[allowed:]
         try:
+            if not batch:
+                raise RateLimited("Free data limit for this minute is used up. These will load on the next refresh.")
             got = sources.twelvedata_quotes([m["data_symbol"] for m in batch], HTTP_TRANSPORT)
             for m in batch:
                 if m["data_symbol"] in got:
@@ -90,8 +130,10 @@ def get_quotes(db: Session, symbols: list[str]) -> dict[str, dict]:
                 else:
                     out[m["symbol"]] = {"error": "No quote returned."}
         except SourceError as e:
-            for m in batch:
-                out[m["symbol"]] = _stale_or_error(db, m["symbol"], str(e), isinstance(e, SourceNotConfigured))
+            for m in (batch or later):
+                out[m["symbol"]] = _stale_or_error(db, m["symbol"], str(e), isinstance(e, SourceNotConfigured), pending=isinstance(e, RateLimited))
+            if not batch:
+                later = []
         for m in later:
             out[m["symbol"]] = _stale_or_error(db, m["symbol"], "Waiting for the next refresh (free-plan limit).", False, pending=True)
 
@@ -128,7 +170,15 @@ def get_daily(db: Session, symbol: str) -> list[dict]:
     if src == "coinbase":
         candles = sources.coinbase_daily(m["data_symbol"], HTTP_TRANSPORT)
     elif src == "twelvedata":
-        candles = sources.twelvedata_daily(m["data_symbol"], HTTP_TRANSPORT)
+        try:
+            if take_twelve_credits(db, 1) < 1:
+                raise RateLimited("Free data limit for this minute is used up (Twelve Data: 8 per minute). The chart will load in a minute.")
+            candles = sources.twelvedata_daily(m["data_symbol"], HTTP_TRANSPORT)
+        except SourceError:
+            old = _cache_get(db, "daily", symbol, None)
+            if old:
+                return old["candles"]
+            raise
     else:
         raise SourceNotConfigured(m.get("notes") or "No price history source for this market yet.")
     _cache_put(db, "daily", symbol, {"candles": candles, "source": src})

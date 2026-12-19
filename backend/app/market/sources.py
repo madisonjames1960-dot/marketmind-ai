@@ -95,8 +95,20 @@ def _twelve_error(data) -> None:
     if isinstance(data, dict) and data.get("status") == "error":
         code = data.get("code")
         if code == 429:
-            raise SourceError("Twelve Data free limit reached (8 requests per minute). Try again in a minute.")
+            raise RateLimited("Twelve Data free limit reached (8 requests per minute). Showing the last known data; try again in a minute.")
         raise SourceError(f"Twelve Data error: {str(data.get('message', 'unknown'))[:120]}")
+
+
+class RateLimited(SourceError):
+    pass
+
+
+def _twelve_http(r: httpx.Response) -> None:
+    if r.status_code == 429:
+        raise RateLimited("Twelve Data free limit reached (8 requests per minute). Showing the last known data; try again in a minute.")
+    if r.status_code in (401, 403):
+        raise SourceError("Twelve Data rejected the key. Check TWELVEDATA_API_KEY.")
+    r.raise_for_status()
 
 
 def _twelve_quote_row(q: dict) -> dict:
@@ -118,7 +130,7 @@ def twelvedata_quotes(data_symbols: list[str], transport=None) -> dict[str, dict
     try:
         with _client(transport) as c:
             r = c.get(f"{TWELVE}/quote", params={"symbol": ",".join(data_symbols), "apikey": key})
-            r.raise_for_status()
+            _twelve_http(r)
     except httpx.HTTPError as e:
         raise SourceError(f"Twelve Data unavailable ({type(e).__name__}).") from e
     data = r.json()
@@ -138,7 +150,7 @@ def twelvedata_daily(data_symbol: str, transport=None, days: int = 200) -> list[
     try:
         with _client(transport) as c:
             r = c.get(f"{TWELVE}/time_series", params={"symbol": data_symbol, "interval": "1day", "outputsize": days, "apikey": key})
-            r.raise_for_status()
+            _twelve_http(r)
     except httpx.HTTPError as e:
         raise SourceError(f"Twelve Data history unavailable ({type(e).__name__}).") from e
     data = r.json()
