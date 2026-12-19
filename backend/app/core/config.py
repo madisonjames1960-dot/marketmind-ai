@@ -1,0 +1,52 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "MarketMind AI"
+    environment: str = "development"  # development | production | test
+    database_url: str = "postgresql+psycopg://marketmind:devpass@localhost:5432/marketmind"
+
+    # Sessions
+    session_cookie_name: str = "mm_session"
+    session_days: int = 7
+    cookie_secure: bool = False  # must be True in production (HTTPS)
+
+    # Login protection
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+
+    # Allowed browser origins (comma separated). The frontend normally calls the
+    # backend through its own /api proxy, so this only matters for direct calls.
+    cors_origins: str = "http://localhost:3000"
+
+    # AI providers — leave keys empty to run in clearly-labelled "setup mode"
+    ai_provider: str = "auto"  # auto | anthropic | openai | none
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-sonnet-5-5"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4.1-mini"
+    ai_timeout_seconds: float = 60.0
+    ai_max_history: int = 20
+
+    # Tool services
+    tavily_api_key: str = ""
+
+    # Run database upgrades automatically when the server starts (used on Vercel).
+    auto_migrate: bool = False  # web search for the AI (free tier available)
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

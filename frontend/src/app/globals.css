@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #090b10;        /* page background */
+  --color-panel: #10141c;      /* cards */
+  --color-panel-2: #151a24;    /* raised cards, inputs */
+  --color-line: #222938;       /* borders */
+  --color-line-soft: #1a2030;
+  --color-text: #e7e9ef;
+  --color-muted: #8b93a7;
+  --color-faint: #5d6579;
+  --color-accent: #8b7cf6;     /* controlled purple */
+  --color-accent-strong: #7262ee;
+  --color-accent-soft: #8b7cf61f;
+  --color-up: #3fb68b;
+  --color-down: #e5675c;
+  --color-warn: #d9a441;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html { background: var(--color-ink); color-scheme: dark; }
+body { font-family: var(--font-sans); color: var(--color-text); -webkit-font-smoothing: antialiased; }
+
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* Faint grid used behind the landing hero */
+.grid-bg {
+  background-image:
+    linear-gradient(to right, #ffffff08 1px, transparent 1px),
+    linear-gradient(to bottom, #ffffff08 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 40%, transparent 100%);
+}
+
+.fade-up { animation: fadeUp .5s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fade-up { animation: none; } }
+
+/* Chat message text */
+.prose-chat p { margin: 0 0 .6em; }
+.prose-chat p:last-child { margin-bottom: 0; }
+.prose-chat ul, .prose-chat ol { margin: .3em 0 .6em 1.2em; }
+.prose-chat ul { list-style: disc; }
+.prose-chat ol { list-style: decimal; }
+.prose-chat li { margin: .15em 0; }
+.prose-chat strong { color: #fff; font-weight: 600; }
+.prose-chat code { font-family: var(--font-mono); font-size: .85em; background: #ffffff10; padding: .1em .35em; border-radius: 4px; }
+.prose-chat h3, .prose-chat h4 { font-weight: 600; color: #fff; margin: .8em 0 .3em; }

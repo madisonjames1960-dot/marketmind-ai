@@ -1,0 +1,143 @@
+"""Model switchboard. Providers can be swapped with environment settings —
+no code changes needed. Both providers support tool calling."""
+import json
+from dataclasses import dataclass, field
+from typing import Callable
+
+import httpx
+
+from app.core.config import Settings
+
+MAX_TOOL_ROUNDS = 6
+
+# execute(name, args) -> result dict
+Executor = Callable[[str, dict], dict]
+
+
+class ProviderError(Exception):
+    pass
+
+
+@dataclass
+class ChatResult:
+    text: str
+    provider: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    tool_calls: list[dict] = field(default_factory=list)  # [{"name", "args", "ok"}]
+
+
+class Provider:
+    name = "base"
+    model = ""
+
+    def run(self, system: str, messages: list[dict], tools: list, execute: Executor) -> ChatResult:  # pragma: no cover
+        raise NotImplementedError
+
+
+def _summarise_call(name: str, args: dict, result: dict) -> dict:
+    data = result.get("data", result)
+    ok = "error" not in data and data.get("available") is not False
+    return {"name": name, "args": args, "ok": ok}
+
+
+class AnthropicProvider(Provider):
+    name = "anthropic"
+
+    def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
+        self.api_key, self.model, self.timeout, self.transport = api_key, model, timeout, transport
+
+    def _post(self, client: httpx.Client, body: dict) -> dict:
+        try:
+            r = client.post("https://api.anthropic.com/v1/messages",
+                            headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+                            json=body)
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Could not reach Anthropic: {type(e).__name__}") from e
+        if r.status_code != 200:
+            raise ProviderError(f"Anthropic returned status {r.status_code}")
+        return r.json()
+
+    def run(self, system, messages, tools, execute):
+        spec = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in tools]
+        convo = list(messages)
+        result = ChatResult("", self.name, self.model)
+        with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+            for _ in range(MAX_TOOL_ROUNDS + 1):
+                body = {"model": self.model, "max_tokens": 2000, "system": system, "messages": convo}
+                if spec:
+                    body["tools"] = spec
+                data = self._post(client, body)
+                usage = data.get("usage", {})
+                result.input_tokens += usage.get("input_tokens") or 0
+                result.output_tokens += usage.get("output_tokens") or 0
+                content = data.get("content", [])
+                uses = [b for b in content if b.get("type") == "tool_use"]
+                if data.get("stop_reason") != "tool_use" or not uses:
+                    result.text = "".join(b.get("text", "") for b in content if b.get("type") == "text").strip()
+                    return result
+                if len(result.tool_calls) >= MAX_TOOL_ROUNDS * 4:
+                    break
+                convo.append({"role": "assistant", "content": content})
+                outputs = []
+                for u in uses:
+                    out = execute(u["name"], u.get("input") or {})
+                    result.tool_calls.append(_summarise_call(u["name"], u.get("input") or {}, out))
+                    outputs.append({"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(out, default=str)[:20000]})
+                convo.append({"role": "user", "content": outputs})
+        result.text = "I used several tools but could not finish the answer. Please ask a narrower question."
+        return result
+
+
+class OpenAIProvider(Provider):
+    name = "openai"
+
+    def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
+        self.api_key, self.model, self.timeout, self.transport = api_key, model, timeout, transport
+
+    def run(self, system, messages, tools, execute):
+        spec = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}} for t in tools]
+        convo = [{"role": "system", "content": system}, *messages]
+        result = ChatResult("", self.name, self.model)
+        with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+            for _ in range(MAX_TOOL_ROUNDS + 1):
+                body = {"model": self.model, "max_tokens": 2000, "messages": convo}
+                if spec:
+                    body["tools"] = spec
+                try:
+                    r = client.post("https://api.openai.com/v1/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
+                except httpx.HTTPError as e:
+                    raise ProviderError(f"Could not reach OpenAI: {type(e).__name__}") from e
+                if r.status_code != 200:
+                    raise ProviderError(f"OpenAI returned status {r.status_code}")
+                data = r.json()
+                usage = data.get("usage", {})
+                result.input_tokens += usage.get("prompt_tokens") or 0
+                result.output_tokens += usage.get("completion_tokens") or 0
+                msg = data["choices"][0]["message"]
+                calls = msg.get("tool_calls") or []
+                if not calls:
+                    result.text = (msg.get("content") or "").strip()
+                    return result
+                convo.append({"role": "assistant", "content": msg.get("content"), "tool_calls": calls})
+                for c in calls:
+                    try:
+                        args = json.loads(c["function"].get("arguments") or "{}")
+                    except json.JSONDecodeError:
+                        args = {}
+                    out = execute(c["function"]["name"], args)
+                    result.tool_calls.append(_summarise_call(c["function"]["name"], args, out))
+                    convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(out, default=str)[:20000]})
+        result.text = "I used several tools but could not finish the answer. Please ask a narrower question."
+        return result
+
+
+def build_provider(s: Settings, transport: httpx.BaseTransport | None = None) -> Provider | None:
+    """Returns None when no AI key is configured (setup mode)."""
+    choice = s.ai_provider.lower()
+    if choice in ("anthropic", "auto") and s.anthropic_api_key:
+        return AnthropicProvider(s.anthropic_api_key, s.anthropic_model, s.ai_timeout_seconds, transport)
+    if choice in ("openai", "auto") and s.openai_api_key:
+        return OpenAIProvider(s.openai_api_key, s.openai_model, s.ai_timeout_seconds, transport)
+    return None

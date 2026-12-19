@@ -1,0 +1,184 @@
+"""Phase 1 database tables. See docs/DATABASE.md for plain-language notes."""
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> uuid.UUID:
+    return uuid.uuid4()
+
+
+OPERATING_MODES = ("research", "paper", "approval", "autonomous")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False, default="owner")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    settings: Mapped["UserSettings"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
+
+    __table_args__ = (
+        Index("uq_users_email_lower", func.lower(email), unique=True),
+        CheckConstraint("role IN ('owner','admin','member')", name="ck_users_role"),
+    )
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False, default="Africa/Lagos")
+    base_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    operating_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="research")
+    experience_level: Mapped[str] = mapped_column(String(20), nullable=False, default="beginner")
+    answer_style: Mapped[str] = mapped_column(String(20), nullable=False, default="simple")
+    # Risk defaults for a $100-$300 account. Enforced by the risk engine in Phase 7.
+    risk_per_trade_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.25)
+    daily_loss_limit_pct: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    weekly_loss_limit_pct: Mapped[float] = mapped_column(Float, nullable=False, default=2.0)
+    monthly_review_pct: Mapped[float] = mapped_column(Float, nullable=False, default=5.0)
+    max_positions: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    leverage_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="settings")
+
+    __table_args__ = (
+        CheckConstraint("operating_mode IN ('research','paper','approval','autonomous')", name="ck_settings_mode"),
+        CheckConstraint("experience_level IN ('beginner','intermediate','advanced')", name="ck_settings_experience"),
+        CheckConstraint("answer_style IN ('simple','detailed')", name="ck_settings_style"),
+        CheckConstraint("risk_per_trade_pct > 0 AND risk_per_trade_pct <= 5", name="ck_settings_risk"),
+        CheckConstraint("max_positions BETWEEN 1 AND 20", name="ck_settings_positions"),
+    )
+
+
+class SessionToken(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    success: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (Index("ix_login_attempts_email_time", "email", "created_at"),)
+
+
+class AuditEvent(Base):
+    """Append-only. A database trigger blocks UPDATE and DELETE."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    action: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+
+
+class AIAgent(Base):
+    __tablename__ = "ai_agents"
+
+    code: Mapped[str] = mapped_column(String(30), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    letter: Mapped[str | None] = mapped_column(String(2))
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    live_phase: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class AIConversation(Base):
+    __tablename__ = "ai_conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="New conversation")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    messages: Mapped[list["AIMessage"]] = relationship(back_populates="conversation", cascade="all, delete-orphan", order_by="AIMessage.created_at")
+
+    __table_args__ = (Index("ix_conversations_user_updated", "user_id", "updated_at"),)
+
+
+class AIMessage(Base):
+    __tablename__ = "ai_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("ai_conversations.id", ondelete="CASCADE"), nullable=False)
+    role: Mapped[str] = mapped_column(String(12), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    agent_code: Mapped[str | None] = mapped_column(String(30), ForeignKey("ai_agents.code"))
+    is_setup_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    tool_calls: Mapped[list | None] = mapped_column(JSONB)  # which tools the AI used for this reply
+    # Set in Python (not by the database) so messages in one transaction keep their real order.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, server_default=func.now())
+
+    conversation: Mapped[AIConversation] = relationship(back_populates="messages")
+
+    __table_args__ = (
+        Index("ix_messages_conversation_time", "conversation_id", "created_at"),
+        CheckConstraint("role IN ('user','assistant')", name="ck_messages_role"),
+    )
+
+
+class ModelInvocation(Base):
+    __tablename__ = "model_invocations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    model: Mapped[str] = mapped_column(String(80), nullable=False)
+    task: Mapped[str] = mapped_column(String(50), nullable=False)
+    agent_code: Mapped[str | None] = mapped_column(String(30))
+    input_ref: Mapped[str | None] = mapped_column(String(80))
+    output_ref: Mapped[str | None] = mapped_column(String(80))
+    latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
