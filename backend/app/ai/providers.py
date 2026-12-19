@@ -136,8 +136,23 @@ class OpenAIProvider(Provider):
 
 
 class GeminiProvider(OpenAIProvider):
+    """Google Gemini. If Google retires a model, the next one in the list is tried automatically."""
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+    FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash")
+
+    def run(self, system, messages, tools, execute):
+        models = [self.model] + [m for m in self.FALLBACK_MODELS if m != self.model]
+        last: ProviderError | None = None
+        for m in models:
+            self.model = m
+            try:
+                return super().run(system, messages, tools, execute)
+            except ProviderError as e:
+                if "status 404" not in str(e):
+                    raise
+                last = e
+        raise last or ProviderError("No Gemini model available")
 
 
 def build_provider(s: Settings, transport: httpx.BaseTransport | None = None) -> Provider | None:

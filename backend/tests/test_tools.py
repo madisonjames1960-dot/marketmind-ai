@@ -185,3 +185,19 @@ def test_gemini_uses_google_endpoint_and_tools(logged_in):
     r = logged_in.post("/api/ai/chat", json={"message": "hello"}).json()
     assert r["reply"]["content"] == "hi from gemini"
     assert seen[0] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+
+def test_gemini_falls_back_when_model_retired():
+    from app.ai.providers import GeminiProvider
+    tried = []
+
+    def handler(req):
+        model = json.loads(req.content)["model"]
+        tried.append(model)
+        if model == "gemini-2.5-flash":
+            return httpx.Response(404, json={"error": "model not found"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {model}"}}]})
+
+    p = GeminiProvider("k", "gemini-2.5-flash", 5, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
+    assert r.text == "ok from gemini-3.8-flash" and r.model == "gemini-3.8-flash" and tried == ["gemini-2.5-flash", "gemini-3.8-flash"]
