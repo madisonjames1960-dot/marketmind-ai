@@ -68,6 +68,14 @@ def measure(candles: list[dict], asset_class: str) -> dict:
     }
 
 
+def pick_main_pair(pairs: list[dict]) -> dict:
+    """The most actively traded pair, not the one claiming the most liquidity:
+    fake or bridged pairs can report huge liquidity with no real trading."""
+    traded = [p for p in pairs if (p.get("volume_24h_usd") or 0) > 0]
+    pool = traded or pairs
+    return max(pool, key=lambda p: ((p.get("volume_24h_usd") or 0), (p.get("liquidity_usd") or 0)))
+
+
 def meme_risk_flags(pair: dict, security: dict | None) -> dict:
     """Plain rules. Never call a token 'safe' — only list what was checked."""
     flags, notes = [], []
@@ -75,6 +83,8 @@ def meme_risk_flags(pair: dict, security: dict | None) -> dict:
     if liq < 50_000:
         flags.append(f"Low liquidity (${liq:,.0f}). Hard to sell without moving the price.")
     vol = pair.get("volume_24h_usd") or 0
+    if liq > 1_000_000 and vol == 0:
+        flags.append("Reports high liquidity but had no trading in 24h — the liquidity figure may not be real.")
     if liq and vol > liq * 20:
         flags.append("Trading volume is very high compared with liquidity — possible wash trading or a pump.")
     if pair.get("pair_created"):
@@ -108,9 +118,13 @@ def meme_risk_flags(pair: dict, security: dict | None) -> dict:
                 pass
         holders = security.get("holders") or []
         try:
-            top10 = sum(float(h.get("percent", 0)) for h in holders[:10])
+            # Leave out contracts and locked wallets (liquidity pools, bridges, lockers) — they are not people who can dump.
+            people = [h for h in holders if str(h.get("is_contract")) != "1" and str(h.get("is_locked")) != "1"]
+            top10 = sum(float(h.get("percent", 0)) for h in people[:10])
             if top10 > 0.5:
-                flags.append(f"Top 10 wallets hold {top10 * 100:.0f}% of supply — high concentration.")
+                flags.append(f"Top 10 personal wallets hold {top10 * 100:.0f}% of supply — high concentration.")
+            elif holders and not people:
+                notes.append("Largest holders are contracts (pools/bridges/lockers), so personal-wallet concentration could not be measured.")
         except (TypeError, ValueError):
             pass
         # Solana format differs: mintable/freezable are objects with a "status" field.

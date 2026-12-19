@@ -5,7 +5,7 @@ from app.auth.deps import get_current_user
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.market import service
-from app.market.analytics import measure, meme_risk_flags
+from app.market.analytics import measure, meme_risk_flags, pick_main_pair
 from app.market.sources import SourceError, dexscreener_search, goplus_token_security
 from app.market.universe import ASSET_CLASSES, UNIVERSE, UNIVERSE_BY_SYMBOL
 from app.models import User
@@ -74,11 +74,17 @@ def meme(q: str = Query(..., min_length=2, max_length=120), user: User = Depends
         raise HTTPException(502, str(e))
     if not pairs:
         return {"found": False}
-    best = max(pairs, key=lambda p: p.get("liquidity_usd") or 0)
+    best = pick_main_pair(pairs)
     security = None
     try:
         if best.get("token_address"):
             security = goplus_token_security(best["chain"], best["token_address"])
     except SourceError:
         pass
-    return {"found": True, "token": best, "risk": meme_risk_flags(best, security), "other_pairs": len(pairs) - 1}
+    chains = sorted({p["chain"] for p in pairs if p.get("chain")})
+    same = {p.get("token_address") for p in pairs if (p.get("symbol") or "").upper() == (best.get("symbol") or "").upper()}
+    note = None
+    if len(same) > 1:
+        note = (f"{len(same)} different tokens use the symbol {best.get('symbol')} (on {', '.join(chains)}). "
+                "Showing the most actively traded one. Paste a contract address to check a specific token.")
+    return {"found": True, "token": best, "risk": meme_risk_flags(best, security), "other_pairs": len(pairs) - 1, "match_note": note}

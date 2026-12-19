@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core import audit
 from app.market import service as market
-from app.market.analytics import meme_risk_flags
+from app.market.analytics import meme_risk_flags, pick_main_pair
 from app.market.sources import SourceError, dexscreener_search, goplus_token_security
 from app.market.universe import ASSET_CLASSES, UNIVERSE, find
 from app.research import sources as research
@@ -179,7 +179,7 @@ def check_meme_token(ctx: ToolContext, args: dict) -> dict:
     chain = args.get("chain")
     if chain:
         pairs = [p for p in pairs if p["chain"] == chain] or pairs
-    best = max(pairs, key=lambda p: p.get("liquidity_usd") or 0)
+    best = pick_main_pair(pairs)
     security = None
     if best.get("token_address") and best.get("chain"):
         try:

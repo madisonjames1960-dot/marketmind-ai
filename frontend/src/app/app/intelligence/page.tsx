@@ -123,7 +123,7 @@ function DetailPanel({ symbol, onClose }: { symbol: string; onClose: () => void 
 function MemeChecker() {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<{ found: boolean; token?: Record<string, string | number | null>; risk?: { risk_level: string; red_flags: string[]; notes: string[] } } | null>(null);
+  const [res, setRes] = useState<{ found: boolean; match_note?: string | null; token?: Record<string, string | number | null>; risk?: { risk_level: string; red_flags: string[]; notes: string[] } } | null>(null);
   const [err, setErr] = useState("");
   async function run(e: React.FormEvent) {
     e.preventDefault();
@@ -156,6 +156,7 @@ function MemeChecker() {
               <div key={k} className="rounded-lg bg-panel-2 px-2.5 py-2"><dt className="text-faint">{k}</dt><dd className="num mt-0.5 text-sm">{v}</dd></div>))}
           </dl>
           {r.red_flags.length > 0 && <ul className="space-y-1.5 text-sm">{r.red_flags.map((f) => <li key={f} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />{f}</li>)}</ul>}
+          {res?.match_note && <p className="rounded-lg border border-warn/25 bg-warn/5 px-3 py-2 text-xs text-warn">{res.match_note}</p>}
           {r.notes.map((n) => <p key={n} className="text-xs text-faint">{n}</p>)}
           {t.token_address && <p className="break-all text-[11px] text-faint">Contract: {String(t.token_address)}</p>}
         </div>

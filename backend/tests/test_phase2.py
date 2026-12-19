@@ -205,7 +205,7 @@ def test_meme_flags_catch_danger_signs():
     r = analytics.meme_risk_flags(pair(), {"is_honeypot": "1", "sell_tax": "0.25", "holders": [{"percent": "0.4"}, {"percent": "0.3"}]})
     text_ = " ".join(r["red_flags"])
     assert r["risk_level"] == "high"
-    for s in ("Low liquidity", "Very new", "no sells", "HONEYPOT", "Sell tax is 25%", "Top 10 wallets hold 70%"):
+    for s in ("Low liquidity", "Very new", "no sells", "HONEYPOT", "Sell tax is 25%", "Top 10 personal wallets hold 70%"):
         assert s in text_, s
 
 
@@ -236,7 +236,7 @@ def test_check_meme_token_tool(logged_in):
     db = SessionLocal()
     user = db.query(User).first()
     r = run_tool(ToolContext(db=db, user=user, transport=httpx.MockTransport(h)), "check_meme_token", {"query": "WIF"})
-    assert r["token"]["token_address"] == "A1"  # picks the most liquid pair
+    assert r["token"]["token_address"] == "A1"  # picks the most actively traded pair
     assert "2 different tokens use the symbol WIF" in r["copycat_warning"]
     db.close()
 
@@ -316,3 +316,18 @@ def test_market_pages(logged_in, keys, monkeypatch):
 def test_market_pages_need_login(client):
     assert client.get("/api/markets").status_code == 401
     assert client.get("/api/research/news").status_code == 401
+
+
+def test_main_pair_is_most_traded_not_biggest_claimed_liquidity():
+    fake = {"token_address": "ETHCOPY", "liquidity_usd": 216_000_000, "volume_24h_usd": 0}
+    real = {"token_address": "SOLREAL", "liquidity_usd": 9_000_000, "volume_24h_usd": 4_000_000}
+    assert analytics.pick_main_pair([fake, real])["token_address"] == "SOLREAL"
+    flags = analytics.meme_risk_flags(fake, None)["red_flags"]
+    assert any("may not be real" in f for f in flags)
+
+
+def test_pool_and_bridge_contracts_not_counted_as_holders():
+    sec = {"holders": [{"percent": "0.9", "is_contract": 1}, {"percent": "0.05", "is_contract": 0}]}
+    r = analytics.meme_risk_flags(pair(liquidity_usd=5e6, volume_24h_usd=1e6, sells_24h=200,
+                                       pair_created=(datetime.now(timezone.utc) - timedelta(days=300)).isoformat()), sec)
+    assert not any("Top 10" in f for f in r["red_flags"])
