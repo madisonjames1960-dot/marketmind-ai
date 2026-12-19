@@ -27,11 +27,15 @@ Without an AI key, the chat still works but replies in **"Setup mode"** — a cl
 | X (Twitter) API | Public discussions | Paid — optional, can skip |
 | FRED (US Federal Reserve data) | Economic data | Free |
 
-## Phase 3 — Background jobs
+## Phase 3 — Weekly intelligence (built)
 
 | Service | Why | Cost |
 |---|---|---|
-| Upstash Redis | Job queue for weekly reports and alerts | Free tier |
+| Forex Factory public calendar feed (Fair Economy) | Economic calendar | Free, no key |
+| Vercel Cron | Runs the report job daily (05:00 and 05:20 UTC) | Free (Hobby: once per day per job) |
+| FRED (US Federal Reserve data) — *optional, not yet connected* | Would let the 15-point macro part be measured | Free key |
+
+Redis/Celery were not needed: Vercel Cron + the database-backed rate counter handle scheduling on the free plan.
 
 ## Phase 4 — Academy
 

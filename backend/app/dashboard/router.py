@@ -29,6 +29,16 @@ MODULES = [
 ]
 
 
+def _weekly(db: Session) -> dict:
+    from app.models import WeeklyReport
+    r = db.scalar(select(WeeklyReport).order_by(WeeklyReport.generated_at.desc()).limit(1))
+    if not r:
+        return {"available": False}
+    return {"available": True, "generated_at": r.generated_at.isoformat(), "kind": r.kind,
+            "top": [{"name": t["name"], "symbol": t["symbol"], "bias": t["bias"], "score": t["score"]} for t in r.payload["top_opportunities"]],
+            "no_opportunity_message": r.payload["no_opportunity_message"]}
+
+
 @router.get("/health")
 def health(db: Session = Depends(get_db)):
     try:
@@ -56,7 +66,7 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
                      "available_in_phase": 6},
         "positions": {"open": 0, "orders": 0, "available_in_phase": 7},
         "strategies": {"active": 0, "available_in_phase": 5},
-        "weekly_recommendation": {"available_in_phase": 3},
+        "weekly_recommendation": _weekly(db),
         "risk": {"risk_per_trade_pct": s.risk_per_trade_pct, "daily_loss_limit_pct": s.daily_loss_limit_pct,
                  "weekly_loss_limit_pct": s.weekly_loss_limit_pct, "max_positions": s.max_positions, "leverage_enabled": s.leverage_enabled},
         "system": {"database": "ok", "ai_connected": provider is not None, "ai_provider": provider.name if provider else None},

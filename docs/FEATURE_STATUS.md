@@ -1,4 +1,4 @@
-# Feature Status — Phase 2 (19 Dec 2026)
+# Feature Status — Phase 3 (20 Dec 2026)
 
 | Feature | Status |
 |---|---|
@@ -40,4 +40,22 @@
 | 15 AI tools (7 new) | ✅ Fully implemented |
 | Market Intelligence page (tabs, live table, chart + measurements, news, meme checker) | ✅ Fully implemented |
 
-**Tests:** 72 backend tests pass (auth, security, settings, AI routing, tool loop, every tool). Website builds with no type errors. Full click-through tested in a real browser on desktop and phone with zero errors.
+## Phase 3 — Weekly Intelligence
+
+| Feature | Status |
+|---|---|
+| 100-point score, 7 parts with configurable weights, every part stores points + reason + inputs | ✅ Fully implemented |
+| Fundamental & macro part (15 pts) | ⚠️ Not measured — no macro data source yet. Never guessed; total is scaled over measured parts and coverage % shown. Add FRED (free key) later to measure it. |
+| Sentiment part | ✅ Headline word counts (rough, reproducible). Social not connected. |
+| Market mood (regime): strong bullish/bearish, sideways, high/low volatility, breakout, event-driven — per market, from its own history | ✅ Fully implemented |
+| Economic calendar (Forex Factory public feed, no key) linked to the markets each event can move | ✅ Implemented — awaiting live check |
+| Weekly report with all 15 sections; each idea has the 13 required fields | ✅ Fully implemented |
+| "No sufficiently attractive opportunity" when nothing passes (score ≥ 60, clear bias, no event in 48h, reward/risk after costs ≥ 1.5, not meme/exotic) | ✅ Fully implemented |
+| Rolling 7-day vs calendar-week returns shown separately | ✅ Fully implemented |
+| Schedule: Vercel cron 05:00 + 05:20 UTC daily; Sunday (your timezone) = weekly, Monday = refresh, other days = daily | ✅ Implemented — first scheduled run pending |
+| "Update now" builds step by step inside the free data limits (~5 min first time) | ✅ Fully implemented |
+| Invalidated ideas flagged + alert; alerts bell | ✅ Fully implemented |
+| AI writes the summary from the numbers only; report still builds if AI is down | ✅ Fully implemented |
+| 3 new AI tools: weekly outlook, market score explanation, economic calendar (18 tools total) | ✅ Fully implemented |
+
+**Tests:** 93 backend tests pass (auth, security, settings, AI routing, tool loop, every tool). Website builds with no type errors. Full click-through tested in a real browser on desktop and phone with zero errors.

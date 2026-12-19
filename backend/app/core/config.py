@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     finnhub_api_key: str = ""  # US stock quotes + financial news (free: 60 requests/min)
     reddit_client_id: str = ""  # optional: public Reddit discussions
     reddit_client_secret: str = ""
+    cron_secret: str = ""  # Vercel sends "Authorization: Bearer <CRON_SECRET>" to scheduled jobs
 
     # Run database upgrades automatically when the server starts (used on Vercel).
     auto_migrate: bool = False  # web search for the AI (free tier available)

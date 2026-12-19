@@ -12,6 +12,7 @@ from app.core.logging import RequestLogMiddleware, log, setup_logging
 from app.dashboard.router import router as system_router
 from app.settings_api.router import router as settings_router
 from app.market.router import router as market_router
+from app.intelligence.router import router as intelligence_router
 
 setup_logging()
 settings = get_settings()
@@ -89,5 +90,5 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
 
 
-for r in (auth_router, settings_router, ai_router, system_router, market_router):
+for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router):
     app.include_router(r, prefix="/api")

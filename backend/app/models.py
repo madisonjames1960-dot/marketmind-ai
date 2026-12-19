@@ -214,3 +214,57 @@ class ResearchSource(Base):
     found_by: Mapped[str] = mapped_column(String(40), nullable=False)  # news | web_search | social
 
     __table_args__ = (Index("ix_research_sources_published", "published_at"),)
+
+
+class WeeklyReport(Base):
+    """One intelligence report. kind = weekly (Sunday) | refresh (Monday) | daily."""
+
+    __tablename__ = "weekly_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    week_start: Mapped[str] = mapped_column(String(10), nullable=False, index=True)  # Monday of the target week (YYYY-MM-DD)
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+    opportunity_found: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    coverage_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)  # all 15 sections, numbers from code
+    narrative: Mapped[str | None] = mapped_column(Text)  # optional AI wording of the numbers
+    narrative_source: Mapped[str | None] = mapped_column(String(40))
+
+    __table_args__ = (CheckConstraint("kind IN ('weekly','refresh','daily','manual')", name="ck_reports_kind"),)
+
+
+class MarketScore(Base):
+    """Every score keeps its 7 parts and the exact inputs, so it can be reproduced."""
+
+    __tablename__ = "market_scores"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    report_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("weekly_reports.id", ondelete="CASCADE"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    asset_class: Mapped[str] = mapped_column(String(20), nullable=False)
+    total: Mapped[float | None] = mapped_column(Float)
+    coverage_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    bias: Mapped[str] = mapped_column(String(10), nullable=False)
+    regime: Mapped[str | None] = mapped_column(String(30))
+    components: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    inputs: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    data_time: Mapped[str | None] = mapped_column(String(40))
+
+    __table_args__ = (Index("ix_scores_report_symbol", "report_id", "symbol", unique=True), Index("ix_scores_symbol", "symbol"))
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    link: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_notifications_user_time", "user_id", "created_at"),)

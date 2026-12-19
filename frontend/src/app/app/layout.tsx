@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Lock, LogOut, Menu, X } from "lucide-react";
+import { Bell } from "@/components/Bell";
 import { Logo, LogoMark } from "@/components/Logo";
 import { api, ApiError, type User } from "@/lib/api";
 import { CURRENT_PHASE, NAV } from "@/lib/nav";
@@ -53,7 +54,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <div className="min-h-dvh lg:grid lg:grid-cols-[248px_1fr]">
         {/* Desktop sidebar */}
         <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line-soft bg-panel/60 lg:flex">
-          <div className="px-5 py-5"><Link href="/app"><Logo /></Link></div>
+          <div className="flex items-center justify-between px-5 py-4"><Link href="/app"><Logo /></Link><Bell align="left" /></div>
           <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
             {NAV.map((n) => {
               const active = isActive(path, n.href);
@@ -83,7 +84,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Mobile top bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-soft bg-ink/90 px-4 backdrop-blur lg:hidden">
           <Link href="/app"><Logo size={24} /></Link>
-          <span className="rounded-full border border-up/30 bg-up/10 px-2.5 py-1 text-[11px] text-up">Research mode</span>
+          <div className="flex items-center gap-1"><span className="rounded-full border border-up/30 bg-up/10 px-2.5 py-1 text-[11px] text-up">Research mode</span><Bell /></div>
         </header>
 
         <main className="min-w-0 pb-24 lg:pb-0">{children}</main>

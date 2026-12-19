@@ -10,12 +10,13 @@ const TOOL_LABELS: Record<string, string> = {
   search_my_chats: "Past chats", get_crypto_price: "Live crypto price", web_search: "Web search",
   list_markets: "Market list", get_market_quote: "Live price", get_price_measurements: "Price measurements",
   compare_markets: "Market comparison", check_meme_token: "Meme coin safety check", search_news: "News",
-  get_social_discussions: "Social discussions",
+  get_social_discussions: "Social discussions", get_weekly_outlook: "Weekly outlook", get_market_score: "Market score",
+  get_economic_calendar: "Economic calendar",
   calculate_position_size: "Position-size calculator", update_my_preferences: "Updated preferences",
 };
 
 const SUGGESTIONS = [
-  "Compare gold and Bitcoin over the last month.",
+  "Which market should I focus on this week?",
   "My account is $200. Entry 1.0850, stop 1.0820 on EUR/USD — what size?",
   "What's the latest forex news, and which pairs could it move?",
   "Explain what a stop-loss is and why it matters.",

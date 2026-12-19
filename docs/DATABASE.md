@@ -27,11 +27,20 @@ Every table that belongs to a user has a `user_id` linked to `users.id`. Deletin
 
 The market list itself lives in code (`backend/app/market/universe.py`) so it is versioned with the app. When brokers arrive (Phase 6), a per-account table will record which markets each account can actually trade.
 
+## Phase 3 tables (built)
+
+| Table | Holds |
+|---|---|
+| `weekly_reports` | Each report (kind: weekly = Sunday, refresh = Monday, daily, manual), target week, timezone used, all 15 sections as JSON, optional AI-written summary and who wrote it. |
+| `market_scores` | One row per market per report: total, coverage %, bias, regime, the 7 parts (points, max, reason) and the exact inputs used — so every score can be re-checked. |
+| `notifications` | In-app alerts: report ready, new idea, idea invalidated, high-impact event within 24h. |
+
+Economic calendar events are cached in `market_cache` (2 hours) and copied into each report.
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 3 | `market_scores` (each of the 7 score parts stored separately, with the exact inputs), `weekly_reports`, `market_regimes`, `economic_events`, `system_alerts` |
 | 4 | `research_documents`, `research_chunks` (with pgvector embeddings), `video_sources`, `learning_notes` |
 | 5 | `strategy_definitions`, `strategy_versions`, `backtest_runs`, `backtest_trades` |
 | 6 | `connected_accounts`, `encrypted_credentials` (encrypted with a key kept outside the database), `account_permissions` |

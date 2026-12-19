@@ -16,12 +16,13 @@ type Dashboard = {
   risk: { risk_per_trade_pct: number; daily_loss_limit_pct: number; weekly_loss_limit_pct: number; max_positions: number; leverage_enabled: boolean };
   system: { database: string; ai_connected: boolean; ai_provider: string | null };
   conversations: number;
+  weekly_recommendation: { available: boolean; generated_at?: string; top?: { name: string; symbol: string; bias: string; score: number }[]; no_opportunity_message?: string | null };
   recent_activity: { action: string; time: string }[];
 };
 
 const ACTIONS: Record<string, string> = {
   "user.registered": "Account created", "user.login": "Logged in", "user.logout": "Logged out", "user.login_failed": "Failed login attempt",
-  "settings.updated": "Settings changed", "settings.updated_via_chat": "Settings changed by AI (on request)", "ai.chat": "Asked the AI analyst",
+  "settings.updated": "Settings changed", "outlook.run": "Built the weekly outlook", "settings.updated_via_chat": "Settings changed by AI (on request)", "ai.chat": "Asked the AI analyst",
   "ai.tool_call": "AI used a tool", "ai.chat_failed": "AI request failed", "user.password_changed": "Password changed",
 };
 
@@ -102,8 +103,19 @@ export default function Overview() {
           </Card>
 
           <Card title="This week's focus" icon={CalendarRange}>
-            <Empty text="The weekly outlook will score every market every Sunday — even ones you have no account for." phase={3} />
-            <Link href="/app/outlook" className="mt-4 inline-flex items-center gap-1 text-sm text-accent hover:underline">What it will show <ArrowRight className="h-3.5 w-3.5" /></Link>
+            {!d.weekly_recommendation.available ? (
+              <p className="text-sm text-muted">No weekly report yet. It is built every Sunday morning — or build one now on the Weekly Outlook page.</p>
+            ) : d.weekly_recommendation.top && d.weekly_recommendation.top.length > 0 ? (
+              <ul className="space-y-2">
+                {d.weekly_recommendation.top.map((t) => (
+                  <li key={t.symbol} className="flex items-center justify-between text-sm">
+                    <span>{t.name} <span className={`text-xs ${t.bias === "long" ? "text-up" : "text-down"}`}>{t.bias}</span></span>
+                    <span className="num text-accent">{t.score}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-warn">{d.weekly_recommendation.no_opportunity_message}</p>}
+            <Link href="/app/outlook" className="mt-4 inline-flex items-center gap-1 text-sm text-accent hover:underline">Open the Weekly Outlook <ArrowRight className="h-3.5 w-3.5" /></Link>
           </Card>
 
           <Card title="Risk limits" icon={ShieldHalf}>

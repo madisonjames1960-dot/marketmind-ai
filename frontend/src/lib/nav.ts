@@ -29,4 +29,4 @@ export const NAV: NavItem[] = [
   { key: "settings", label: "Settings", href: "/app/settings", icon: Settings, phase: 1, blurb: "Your profile, timezone, currency and AI answer style." },
 ];
 
-export const CURRENT_PHASE = 2;
+export const CURRENT_PHASE = 3;

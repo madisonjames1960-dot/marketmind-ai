@@ -6,8 +6,8 @@ Each phase is finished, tested and working before the next one starts.
 |---|---|---|---|
 | **1. Foundation** | Home page, sign up/login, dashboard, database, AI chat, settings, logs | Log in, chat with the AI, change settings | ✅ Built and tested |
 | 2. Market Research | Market data, web/news/social search, instrument list, source checking | Ask for research and get answers with sources | ✅ Built and tested |
-| 3. Weekly Intelligence | 100-point scores, market mood, Sunday report + Monday refresh, alerts | Get a weekly "where to focus" report | Next |
-| 4. Academy | YouTube links, PDFs, notes → knowledge base | Upload learning material and discuss it | Not started |
+| 3. Weekly Intelligence | 100-point scores, market mood, Sunday report + Monday refresh, alerts | Get a weekly "where to focus" report | ✅ Built and tested |
+| 4. Academy | YouTube links, PDFs, notes → knowledge base | Upload learning material and discuss it | Next |
 | 5. Strategy Lab | Backtests with real costs, walk-forward tests | Test a strategy on past data | Not started |
 | 6. Broker Connections | MT5, Binance, Coinbase, IBKR (read-only + paper first) | See real balances and positions | Not started |
 | 7. Trading + Risk Engine | Trade proposals, approvals, paper trading, risk engine, emergency stop, journal | Paper trade, then restricted live trading after safety tests | Not started |

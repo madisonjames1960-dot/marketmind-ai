@@ -26,7 +26,7 @@ from app.research import sources as research
 from app.core.config import get_settings
 from app.models import AIConversation, AIMessage, User
 
-CURRENT_PHASE = 2
+CURRENT_PHASE = 3
 
 # Tests set this to a fake transport so no real internet is used.
 HTTP_TRANSPORT: httpx.BaseTransport | None = None
@@ -77,7 +77,7 @@ def get_platform_status(ctx: ToolContext, args: dict) -> dict:
             "reddit": state(s.reddit_client_id and s.reddit_client_secret, "REDDIT_CLIENT_ID/SECRET"),
             "x_twitter": "not connected (paid API)",
         },
-        "weekly_intelligence": "not built yet (Phase 3)",
+        "weekly_intelligence": "live: Sunday report, Monday refresh, daily updates (scores from code)",
         "backtesting": "not built yet (Phase 5)",
         "risk_engine": "not built yet (Phase 7). Trading is impossible until it is built and tested.",
         "checked_at": _now(),
@@ -236,6 +236,56 @@ def get_social_discussions(ctx: ToolContext, args: dict) -> dict:
     return {"query": q, **out}
 
 
+# ------------------------------------------------------------ weekly intelligence
+
+def get_weekly_outlook(ctx: ToolContext, args: dict) -> dict:
+    from app.models import WeeklyReport
+    from sqlalchemy import select as _select
+    r = ctx.db.scalar(_select(WeeklyReport).order_by(WeeklyReport.generated_at.desc()).limit(1))
+    if not r:
+        return {"available": False, "note": "No weekly report has been built yet. It is built every Sunday, or with 'Update now' on the Weekly Outlook page."}
+    p = r.payload
+    return {"generated_at": r.generated_at.isoformat(), "kind": r.kind, "week_start": r.week_start,
+            "top_opportunities": p["top_opportunities"], "no_opportunity_message": p["no_opportunity_message"],
+            "top_10_scores": p["scores"][:10], "best_categories": p["best_categories"], "markets_to_avoid": p["markets_to_avoid"][:10],
+            "upcoming_high_impact": [e for e in p["upcoming_events"] if e["impact"] == "High"][:10],
+            "invalidated_ideas": p["invalidated_ideas"], "confidence": p["confidence"], "limitations": p["limitations"],
+            "note": "Scores and levels are calculated by code. Explain them; never change them."}
+
+
+def get_market_score(ctx: ToolContext, args: dict) -> dict:
+    from app.models import MarketScore, WeeklyReport
+    from sqlalchemy import select as _select
+    m = find(str(args.get("market", "")))
+    if not m:
+        return {"error": "Market not found. Use list_markets."}
+    row = ctx.db.scalar(_select(MarketScore).join(WeeklyReport, WeeklyReport.id == MarketScore.report_id)
+                        .where(MarketScore.symbol == m["symbol"]).order_by(WeeklyReport.generated_at.desc()).limit(1))
+    if not row:
+        return {"market": m["symbol"], "available": False, "note": "This market has no score in the latest report."}
+    return {"market": m["symbol"], "name": m["name"], "total": row.total, "coverage_pct": row.coverage_pct, "bias": row.bias,
+            "regime": row.regime, "components": row.components, "inputs": row.inputs, "data_time": row.data_time,
+            "note": "Each part lists its points, maximum and the reason. 'points: null' means not measured (no data), not zero."}
+
+
+def get_economic_calendar(ctx: ToolContext, args: dict) -> dict:
+    from app.intelligence.calendar import get_events
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    try:
+        c = get_events(ctx.db)
+    except SourceError as e:
+        return {"available": False, "note": f"{e} Say you could not check the calendar."}
+    now = _dt.now(_tz.utc)
+    days = max(1, min(int(args.get("days") or 7), 14))
+    cur = (args.get("currency") or "").upper()
+    imp = args.get("min_impact", "Medium")
+    allowed = ("High",) if imp == "High" else ("High", "Medium") if imp == "Medium" else ("High", "Medium", "Low")
+    ev = [e for e in c["events"] if e["impact"] in allowed and (not cur or e["currency"] == cur)
+          and now - _td(hours=6) <= _dt.fromisoformat(e["time"]) <= now + _td(days=days)]
+    return {"source": c["source"], "retrieved_at": c.get("retrieved_at"), "times_are": "UTC — convert to the user's timezone",
+            "events": ev[:40], "note": "Scheduled releases can cause sudden, large price moves."}
+
+
 # ----------------------------------------------------------------- maths
 
 def calculate_position_size(ctx: ToolContext, args: dict) -> dict:
@@ -330,6 +380,14 @@ TOOLS: list[Tool] = [
          web_search, untrusted_output=True),
     Tool("get_social_discussions", "Recent public Reddit discussions about a market or token, with engagement numbers. Social posts are unverified opinions, not facts.",
          "read", {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}, get_social_discussions, untrusted_output=True),
+    Tool("get_weekly_outlook", "The latest weekly intelligence report: top research ideas with entry/invalidation/stop/target, scores, best categories, markets to avoid, events, confidence and limitations.",
+         "read", {"type": "object", "properties": {}}, get_weekly_outlook),
+    Tool("get_market_score", "Why a market got its score: the 7 parts (points, maximum, reason), the exact inputs, market mood (regime) and bias.",
+         "read", {"type": "object", "properties": {"market": {"type": "string"}}, "required": ["market"]}, get_market_score),
+    Tool("get_economic_calendar", "Upcoming economic events (rate decisions, inflation, jobs, GDP) with impact, forecast and previous value.",
+         "read", {"type": "object", "properties": {"currency": {"type": "string", "description": "e.g. USD, EUR, GBP"},
+                                                    "days": {"type": "integer"}, "min_impact": {"type": "string", "enum": ["High", "Medium", "Low"]}}},
+         get_economic_calendar),
     Tool("calculate_position_size", "Exact position size from equity, risk %, entry and stop-loss, with minimum-size and risk-limit checks. Use this instead of doing the maths yourself.",
          "calculate", {"type": "object", "properties": {
              "account_equity": {"type": "number"}, "entry_price": {"type": "number"}, "stop_loss_price": {"type": "number"},
