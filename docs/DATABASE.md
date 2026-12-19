@@ -18,11 +18,19 @@ Every table that belongs to a user has a `user_id` linked to `users.id`. Deletin
 | `ai_messages` | Every message in a thread, which agent answered | Belongs to one conversation |
 | `model_invocations` | Every AI call: provider, model, task, time taken, tokens, errors | For cost and quality tracking. Stores references, not secrets. |
 
+## Phase 2 tables (built)
+
+| Table | Holds |
+|---|---|
+| `market_cache` | Short-lived copies of prices (2–15 min) and daily history (6 h) so free API limits aren't exceeded. Keeps the source's data time and our fetch time. |
+| `research_sources` | Every news/web/social source the tools returned: URL (unique), title, publisher, reliability category, published time, retrieved time, excerpt, related markets. |
+
+The market list itself lives in code (`backend/app/market/universe.py`) so it is versioned with the app. When brokers arrive (Phase 6), a per-account table will record which markets each account can actually trade.
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 2 | `instruments` (with "can research" vs "can trade" flags, min size, tick size, leverage, hours), `market_data` (time-series, partitioned by month), `market_snapshots`, `news_articles`, `social_signals`, `research_sources` (URL, publisher, published time, retrieved time, reliability category) |
 | 3 | `market_scores` (each of the 7 score parts stored separately, with the exact inputs), `weekly_reports`, `market_regimes`, `economic_events`, `system_alerts` |
 | 4 | `research_documents`, `research_chunks` (with pgvector embeddings), `video_sources`, `learning_notes` |
 | 5 | `strategy_definitions`, `strategy_versions`, `backtest_runs`, `backtest_trades` |

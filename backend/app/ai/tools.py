@@ -18,10 +18,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core import audit
+from app.market import service as market
+from app.market.analytics import meme_risk_flags
+from app.market.sources import SourceError, dexscreener_search, goplus_token_security
+from app.market.universe import ASSET_CLASSES, UNIVERSE, find
+from app.research import sources as research
 from app.core.config import get_settings
 from app.models import AIConversation, AIMessage, User
 
-CURRENT_PHASE = 1
+CURRENT_PHASE = 2
 
 # Tests set this to a fake transport so no real internet is used.
 HTTP_TRANSPORT: httpx.BaseTransport | None = None
@@ -55,14 +60,23 @@ def _now() -> str:
 
 def get_platform_status(ctx: ToolContext, args: dict) -> dict:
     s = get_settings()
+    def state(key, name):
+        return "connected" if key else f"not configured (needs {name})"
     return {
         "current_phase": CURRENT_PHASE,
         "operating_mode": ctx.user.settings.operating_mode,
         "live_trading_enabled": False,
         "connected_broker_accounts": 0,
-        "market_data_sources": {"crypto_public_prices": "available (Coinbase public data, no account needed)",
-                                "forex_stocks_commodities": "not connected yet (Phase 2)"},
-        "web_search": "available" if s.tavily_api_key else "not configured (needs TAVILY_API_KEY)",
+        "market_universe": f"{len(UNIVERSE)} markets listed; research does not depend on broker accounts",
+        "data_sources": {
+            "crypto_and_listed_meme_coins": "connected (Coinbase public data, no key)",
+            "on_chain_meme_tokens": "connected (DexScreener + GoPlus contract checks, no key)",
+            "forex_metals_and_price_history": state(s.twelvedata_api_key, "TWELVEDATA_API_KEY"),
+            "us_stocks_etfs_and_news": state(s.finnhub_api_key, "FINNHUB_API_KEY"),
+            "web_search": state(s.tavily_api_key, "TAVILY_API_KEY"),
+            "reddit": state(s.reddit_client_id and s.reddit_client_secret, "REDDIT_CLIENT_ID/SECRET"),
+            "x_twitter": "not connected (paid API)",
+        },
         "weekly_intelligence": "not built yet (Phase 3)",
         "backtesting": "not built yet (Phase 5)",
         "risk_engine": "not built yet (Phase 7). Trading is impossible until it is built and tested.",
@@ -110,54 +124,116 @@ def search_my_chats(ctx: ToolContext, args: dict) -> dict:
 
 # --------------------------------------------------------------- market data
 
-def get_crypto_price(ctx: ToolContext, args: dict) -> dict:
-    """Public Coinbase Exchange data — no account or key required."""
-    symbol = str(args.get("symbol", "")).upper().strip().replace("/", "-")
-    if "-" not in symbol:
-        symbol = f"{symbol}-USD"
-    if not all(part.isalnum() and 1 <= len(part) <= 10 for part in symbol.split("-")) or symbol.count("-") != 1:
-        return {"error": "Use a symbol like BTC, ETH-USD or SOL-USD."}
-    base = "https://api.exchange.coinbase.com/products"
+def list_markets(ctx: ToolContext, args: dict) -> dict:
+    cls = args.get("asset_class")
+    rows = [m for m in UNIVERSE if not cls or m["asset_class"] == cls]
+    return {"asset_classes": ASSET_CLASSES, "count": len(rows),
+            "markets": [{"symbol": m["symbol"], "name": m["name"], "class": m["asset_class"], "sub": m["sub_class"],
+                         "can_research": m["can_research"], "can_trade": m["can_trade"], "note": m["notes"]} for m in rows],
+            "trading_note": "No market can be traded yet: broker connections arrive in Phase 6. Research works for every market with a data source."}
+
+
+def get_market_quote(ctx: ToolContext, args: dict) -> dict:
+    m = find(str(args.get("market", "")))
+    if not m:
+        return {"error": "Market not found in the MarketMind list. Use list_markets to see what is covered. For new on-chain tokens use check_meme_token."}
     try:
-        with httpx.Client(timeout=10, transport=ctx.transport, headers={"user-agent": "MarketMindAI/0.1"}) as c:
-            t = c.get(f"{base}/{symbol}/ticker")
-            if t.status_code == 404:
-                return {"error": f"{symbol} is not listed on Coinbase."}
-            t.raise_for_status()
-            stats = c.get(f"{base}/{symbol}/stats")
-            stats.raise_for_status()
-    except httpx.HTTPError as e:
-        return {"error": f"Market data source unavailable ({type(e).__name__}). Do not guess the price."}
-    tk, st = t.json(), stats.json()
-    price, open_24h = float(tk["price"]), float(st["open"])
-    change_pct = round((price - open_24h) / open_24h * 100, 2) if open_24h else None
-    return {
-        "symbol": symbol, "price": price, "bid": float(tk["bid"]), "ask": float(tk["ask"]),
-        "spread_pct": round((float(tk["ask"]) - float(tk["bid"])) / price * 100, 4),
-        "change_24h_pct": change_pct, "high_24h": float(st["high"]), "low_24h": float(st["low"]),
-        "volume_24h_base": float(st["volume"]),
-        "data_time": tk.get("time"), "retrieved_at": _now(), "source": "Coinbase Exchange public market data",
-    }
+        q = market.get_quote(ctx.db, m["symbol"])
+    except SourceError as e:
+        return {"market": m["symbol"], "error": f"{e} Do not guess the price."}
+    return {"market": m["symbol"], "name": m["name"], "class": m["asset_class"], "can_trade": m["can_trade"], **q}
 
 
-# --------------------------------------------------------------- web search
+def get_price_measurements(ctx: ToolContext, args: dict) -> dict:
+    m = find(str(args.get("market", "")))
+    if not m:
+        return {"error": "Market not found. Use list_markets."}
+    try:
+        meas = market.get_measurements(ctx.db, m["symbol"])
+    except SourceError as e:
+        return {"market": m["symbol"], "error": f"{e} Do not estimate these numbers."}
+    return {"market": m["symbol"], "name": m["name"], "class": m["asset_class"], **meas,
+            "note": "Calculated by code from daily prices. Measurements, not a recommendation."}
+
+
+def compare_markets(ctx: ToolContext, args: dict) -> dict:
+    names = args.get("markets") or []
+    out = []
+    for n in names[:5]:
+        r = get_price_measurements(ctx, {"market": n})
+        out.append(r)
+    return {"comparison": out,
+            "caution": "Volume and volatility mean different things in different asset classes; compare like with like."}
+
+
+def check_meme_token(ctx: ToolContext, args: dict) -> dict:
+    q = str(args.get("query", "")).strip()
+    if len(q) < 2:
+        return {"error": "Give a token name, symbol or contract address."}
+    try:
+        pairs = dexscreener_search(q, ctx.transport)
+    except SourceError as e:
+        return {"error": str(e)}
+    if not pairs:
+        return {"query": q, "found": False, "note": "No trading pairs found on decentralised exchanges."}
+    chain = args.get("chain")
+    if chain:
+        pairs = [p for p in pairs if p["chain"] == chain] or pairs
+    best = max(pairs, key=lambda p: p.get("liquidity_usd") or 0)
+    security = None
+    if best.get("token_address") and best.get("chain"):
+        try:
+            security = goplus_token_security(best["chain"], best["token_address"], ctx.transport)
+        except SourceError:
+            security = None
+    same_symbol = {p["token_address"] for p in pairs if (p.get("symbol") or "").upper() == (best.get("symbol") or "").upper()}
+    return {"query": q, "token": best, "risk": meme_risk_flags(best, security),
+            "copycat_warning": f"{len(same_symbol)} different tokens use the symbol {best.get('symbol')} — check the contract address." if len(same_symbol) > 1 else None,
+            "other_pairs_found": len(pairs) - 1, "sources": "DexScreener (market data), GoPlus Security (contract checks)",
+            "retrieved_at": _now()}
+
+
+# --------------------------------------------------------- research: web, news, social
+
+def _research(ctx: ToolContext, fn, found_by: str, related=None) -> dict:
+    try:
+        items = fn()
+    except SourceError as e:
+        return {"available": False, "note": f"{e} Say clearly that you could not check this."}
+    research.save_sources(ctx.db, items, found_by, related)
+    return {"retrieved_at": _now(), "results": research.label(items),
+            "rules": "Cite URLs. Say how old each item is. Never present old articles as current news. Separate confirmed facts from opinion."}
+
 
 def web_search(ctx: ToolContext, args: dict) -> dict:
-    key = get_settings().tavily_api_key
-    q = str(args.get("query", "")).strip()[:300]
-    if not key:
-        return {"available": False, "note": "Web search is not configured yet (needs TAVILY_API_KEY). Say you could not search."}
+    q = str(args.get("query", "")).strip()
     if not q:
         return {"error": "Empty query."}
-    try:
-        with httpx.Client(timeout=20, transport=ctx.transport) as c:
-            r = c.post("https://api.tavily.com/search", json={"api_key": key, "query": q, "max_results": 6, "topic": args.get("topic", "general")})
-            r.raise_for_status()
-    except httpx.HTTPError as e:
-        return {"error": f"Search failed ({type(e).__name__}). Say you could not search."}
-    results = [{"title": x.get("title"), "url": x.get("url"), "published": x.get("published_date"),
-                "excerpt": (x.get("content") or "")[:600]} for x in r.json().get("results", [])]
-    return {"query": q, "retrieved_at": _now(), "results": results}
+    return {"query": q, **_research(ctx, lambda: research.tavily_search(q, ctx.transport, args.get("topic", "general"), args.get("days")), "web_search")}
+
+
+def search_news(ctx: ToolContext, args: dict) -> dict:
+    sym = args.get("stock_symbol")
+    if sym:
+        sym = str(sym).upper()[:10]
+        return {"stock": sym, **_research(ctx, lambda: research.finnhub_news(ctx.transport, symbol=sym), "news", [sym])}
+    cat = args.get("category", "general")
+    if cat not in ("general", "forex", "crypto", "merger"):
+        cat = "general"
+    return {"category": cat, **_research(ctx, lambda: research.finnhub_news(ctx.transport, category=cat), "news")}
+
+
+def get_social_discussions(ctx: ToolContext, args: dict) -> dict:
+    q = str(args.get("query", "")).strip()
+    if not q:
+        return {"error": "Empty query."}
+    def fetch():
+        return research.reddit_search(q, ctx.transport)
+    out = _research(ctx, fetch, "social")
+    if out.get("results") is not None:
+        out["engagement"] = research.social_summary(out["results"])
+    out["x_twitter"] = "Not connected (X's API is paid). Say so if the user asked about X."
+    return {"query": q, **out}
 
 
 # ----------------------------------------------------------------- maths
@@ -235,11 +311,25 @@ TOOLS: list[Tool] = [
          "read", {"type": "object", "properties": {}}, get_trade_records),
     Tool("search_my_chats", "Search the user's earlier MarketMind conversations by keyword.",
          "read", {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}, search_my_chats),
-    Tool("get_crypto_price", "Live crypto price, bid/ask spread, 24h change, high/low and volume from Coinbase public data. Symbol like BTC, ETH-USD, SOL-USD.",
-         "read", {"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]}, get_crypto_price),
-    Tool("web_search", "Search the web for current news and information. Returns titles, URLs, dates and excerpts. Always cite URLs you use.",
-         "read", {"type": "object", "properties": {"query": {"type": "string"}, "topic": {"type": "string", "enum": ["general", "news", "finance"]}},
-                  "required": ["query"]}, web_search, untrusted_output=True),
+    Tool("list_markets", "The MarketMind market list (forex, commodities, crypto, stocks, ETFs, derivatives) with what can be researched and what can be traded.",
+         "read", {"type": "object", "properties": {"asset_class": {"type": "string", "enum": list(ASSET_CLASSES)}}}, list_markets),
+    Tool("get_market_quote", "Latest price for any listed market: forex pair (EUR/USD), gold (XAUUSD), crypto (BTC), stock (AAPL), ETF (SPY). Returns price, change, range, data time and source.",
+         "read", {"type": "object", "properties": {"market": {"type": "string"}}, "required": ["market"]}, get_market_quote),
+    Tool("get_price_measurements", "Code-calculated measurements from daily prices: 1-week/1-month/3-month returns, volatility, average daily range, trend vs 20/50-day averages, position in 1-month range.",
+         "read", {"type": "object", "properties": {"market": {"type": "string"}}, "required": ["market"]}, get_price_measurements),
+    Tool("compare_markets", "Side-by-side measurements for 2–5 markets (e.g. gold vs Bitcoin).",
+         "read", {"type": "object", "properties": {"markets": {"type": "array", "items": {"type": "string"}, "maxItems": 5}}, "required": ["markets"]}, compare_markets),
+    Tool("check_meme_token", "Look up an on-chain/meme token by name, symbol or contract address: price, liquidity, volume, age, buys/sells, plus contract safety checks (honeypot, mint, taxes, holder concentration). Never call a token safe.",
+         "read", {"type": "object", "properties": {"query": {"type": "string"}, "chain": {"type": "string", "description": "solana, ethereum, base, bsc…"}}, "required": ["query"]}, check_meme_token),
+    Tool("search_news", "Latest financial news (Finnhub): general, forex, crypto or merger news, or company news for a US stock symbol. Returns headline, publisher, time, URL and reliability.",
+         "read", {"type": "object", "properties": {"category": {"type": "string", "enum": ["general", "forex", "crypto", "merger"]},
+                                                    "stock_symbol": {"type": "string"}}}, search_news, untrusted_output=True),
+    Tool("web_search", "Search the web for current information. Returns titles, URLs, publication dates, excerpts and a reliability category. Cite the URLs you use.",
+         "read", {"type": "object", "properties": {"query": {"type": "string"}, "topic": {"type": "string", "enum": ["general", "news"]},
+                                                    "days": {"type": "integer", "description": "For news: only the last N days"}}, "required": ["query"]},
+         web_search, untrusted_output=True),
+    Tool("get_social_discussions", "Recent public Reddit discussions about a market or token, with engagement numbers. Social posts are unverified opinions, not facts.",
+         "read", {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}, get_social_discussions, untrusted_output=True),
     Tool("calculate_position_size", "Exact position size from equity, risk %, entry and stop-loss, with minimum-size and risk-limit checks. Use this instead of doing the maths yourself.",
          "calculate", {"type": "object", "properties": {
              "account_equity": {"type": "number"}, "entry_price": {"type": "number"}, "stop_loss_price": {"type": "number"},

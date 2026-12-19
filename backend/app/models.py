@@ -182,3 +182,35 @@ class ModelInvocation(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     error: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+
+
+class MarketCache(Base):
+    """Short-lived cache of market data so we stay inside free API limits.
+    Every entry keeps the source's own data time plus when we fetched it."""
+
+    __tablename__ = "market_cache"
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)  # quote | daily | meme
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ResearchSource(Base):
+    """Every outside source the research tools return, with its reliability category."""
+
+    __tablename__ = "research_sources"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    url: Mapped[str] = mapped_column(String(1000), nullable=False, unique=True)
+    title: Mapped[str | None] = mapped_column(String(500))
+    publisher: Mapped[str | None] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    excerpt: Mapped[str | None] = mapped_column(Text)
+    verification: Mapped[str] = mapped_column(String(30), nullable=False, default="unverified")
+    related_symbols: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    found_by: Mapped[str] = mapped_column(String(40), nullable=False)  # news | web_search | social
+
+    __table_args__ = (Index("ix_research_sources_published", "published_at"),)

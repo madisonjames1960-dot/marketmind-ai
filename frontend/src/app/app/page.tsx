@@ -84,7 +84,7 @@ export default function Overview() {
       <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) router.push(`/app/analyst?q=${encodeURIComponent(q.trim())}`); }}
         className="mt-6 flex items-center gap-2 rounded-2xl border border-line bg-panel p-2 pl-4 focus-within:border-accent">
         <Bot className="h-5 w-5 shrink-0 text-accent" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the AI analyst… e.g. What is Bitcoin doing today?"
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the AI analyst… e.g. How is gold doing this month?"
           className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-faint" />
         <button aria-label="Ask" className="rounded-xl bg-accent p-2.5 text-white hover:bg-accent-strong"><Send className="h-4 w-4" /></button>
       </form>

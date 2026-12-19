@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Bot, Construction } from "lucide-react";
-import { NAV } from "@/lib/nav";
+import { CURRENT_PHASE, NAV } from "@/lib/nav";
 
 export default async function ModulePage({ params }: { params: Promise<{ module: string }> }) {
   const { module } = await params;
-  const item = NAV.find((n) => n.key === module && n.phase > 1);
+  const item = NAV.find((n) => n.key === module && n.phase > CURRENT_PHASE);
   if (!item) notFound();
   return (
     <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6 lg:py-16">
@@ -27,5 +27,5 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return NAV.filter((n) => n.phase > 1).map((n) => ({ module: n.key }));
+  return NAV.filter((n) => n.phase > CURRENT_PHASE).map((n) => ({ module: n.key }));
 }

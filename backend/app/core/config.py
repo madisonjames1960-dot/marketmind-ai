@@ -36,6 +36,10 @@ class Settings(BaseSettings):
 
     # Tool services
     tavily_api_key: str = ""
+    twelvedata_api_key: str = ""  # forex, metals, stock history (free: 8 requests/min)
+    finnhub_api_key: str = ""  # US stock quotes + financial news (free: 60 requests/min)
+    reddit_client_id: str = ""  # optional: public Reddit discussions
+    reddit_client_secret: str = ""
 
     # Run database upgrades automatically when the server starts (used on Vercel).
     auto_migrate: bool = False  # web search for the AI (free tier available)

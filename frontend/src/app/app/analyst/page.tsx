@@ -8,13 +8,16 @@ import { api, type Conversation, type Message } from "@/lib/api";
 const TOOL_LABELS: Record<string, string> = {
   get_platform_status: "Platform status", get_my_settings: "Your settings", get_portfolio: "Portfolio", get_trade_records: "Trade records",
   search_my_chats: "Past chats", get_crypto_price: "Live crypto price", web_search: "Web search",
+  list_markets: "Market list", get_market_quote: "Live price", get_price_measurements: "Price measurements",
+  compare_markets: "Market comparison", check_meme_token: "Meme coin safety check", search_news: "News",
+  get_social_discussions: "Social discussions",
   calculate_position_size: "Position-size calculator", update_my_preferences: "Updated preferences",
 };
 
 const SUGGESTIONS = [
-  "What is Bitcoin's price and 24-hour move right now?",
+  "Compare gold and Bitcoin over the last month.",
   "My account is $200. Entry 1.0850, stop 1.0820 on EUR/USD — what size?",
-  "What are my risk limits, in simple words?",
+  "What's the latest forex news, and which pairs could it move?",
   "Explain what a stop-loss is and why it matters.",
 ];
 

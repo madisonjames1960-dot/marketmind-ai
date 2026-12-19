@@ -58,7 +58,7 @@ def test_real_provider_path_with_history_and_logging(logged_in):
     second = captured[1]
     assert [m["role"] for m in second["messages"]] == ["user", "assistant", "user"]
     assert "USE YOUR TOOLS" in second["system"] and "Forex & Macro Analyst" in second["system"]
-    assert {t["name"] for t in second["tools"]} >= {"get_crypto_price", "get_portfolio", "calculate_position_size", "web_search"}
+    assert {t["name"] for t in second["tools"]} >= {"get_market_quote", "get_portfolio", "calculate_position_size", "web_search", "check_meme_token", "search_news"}
     assert "simple, everyday words" in second["system"]
     with engine.connect() as c:
         row = c.execute(text("select provider, model, status, input_tokens from model_invocations order by created_at desc limit 1")).first()

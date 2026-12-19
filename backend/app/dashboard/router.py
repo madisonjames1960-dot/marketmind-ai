@@ -18,7 +18,6 @@ MODULES = [
     {"key": "analyst", "name": "AI Analyst", "phase": 1},
     {"key": "settings", "name": "Settings", "phase": 1},
     {"key": "intelligence", "name": "Market Intelligence", "phase": 2},
-    {"key": "news", "name": "News & Social", "phase": 2},
     {"key": "outlook", "name": "Weekly Outlook", "phase": 3},
     {"key": "academy", "name": "Academy", "phase": 4},
     {"key": "strategy", "name": "Strategy Lab", "phase": 5},
