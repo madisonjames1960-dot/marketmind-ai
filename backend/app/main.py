@@ -14,6 +14,7 @@ from app.settings_api.router import router as settings_router
 from app.market.router import router as market_router
 from app.intelligence.router import router as intelligence_router
 from app.academy.router import router as academy_router
+from app.brokers.router import router as brokers_router
 from app.strategy.router import router as lab_router
 
 setup_logging()
@@ -49,6 +50,7 @@ app.add_middleware(
 )
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+CSRF_EXEMPT = {"/api/connector/mt5/push"}
 
 
 @app.middleware("http")
@@ -65,7 +67,8 @@ async def security_headers_and_csrf(request: Request, call_next):
                 return JSONResponse({"detail": "The database is not ready. Please try again shortly."}, status_code=503)
     # CSRF guard: every change request must come from our own web client,
     # which sends this header. Other websites cannot add it without CORS approval.
-    if request.method not in SAFE_METHODS and request.url.path.startswith("/api/"):
+    # The MT5 connector on the user's PC is not a browser: it has no cookie and proves itself with its own code.
+    if request.method not in SAFE_METHODS and request.url.path.startswith("/api/") and request.url.path not in CSRF_EXEMPT:
         if request.headers.get("x-mm-client") != "web":
             return JSONResponse({"detail": "Request blocked for security reasons."}, status_code=403)
     response = await call_next(request)
@@ -92,5 +95,5 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
 
 
-for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router):
+for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router):
     app.include_router(r, prefix="/api")

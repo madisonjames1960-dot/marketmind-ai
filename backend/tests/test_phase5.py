@@ -531,7 +531,7 @@ def test_ai_tools_read_lab_results(logged_in, net):
         spec = run_tool(ctx, "get_strategy_spec", {"name": "EMA"})["data"]["strategies"][0]
         assert spec["checks"][1]["status"] in ("passed", "not_passed") and "Lab test" in spec["checks"][1]["note"]
         status = run_tool(ctx, "get_platform_status", {})
-        assert status["current_phase"] == 5 and status["strategy_lab"].startswith("live")
+        assert status["current_phase"] >= 5 and status["strategy_lab"].startswith("live")
 
 
 def test_busy_ai_moves_to_the_next_model_and_the_academy_waits(monkeypatch):

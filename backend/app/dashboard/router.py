@@ -29,6 +29,32 @@ MODULES = [
 ]
 
 
+def _accounts(db: Session, user_id) -> dict:
+    """Totals in USD from the latest broker snapshots, plus 30-day realised P/L and fees (USD-like currencies only)."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.brokers import portfolio
+    from app.brokers.service import USD_LIKE
+    from app.models import BrokerTrade, ConnectedAccount
+    p = portfolio.build(db, user_id)
+    connected = [a for a in p["accounts"] if a["summary"]]
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    rows = db.execute(select(BrokerTrade.realized_pl, BrokerTrade.pl_currency, BrokerTrade.fee, BrokerTrade.fee_currency)
+                      .join(ConnectedAccount, ConnectedAccount.id == BrokerTrade.account_id)
+                      .where(ConnectedAccount.user_id == user_id, BrokerTrade.kind == "trade", BrokerTrade.executed_at >= since)).all()
+    realised = sum(r[0] for r in rows if r[0] is not None and (r[1] or "").upper() in USD_LIKE)
+    fees = sum(r[2] for r in rows if r[2] is not None and (r[3] or "").upper() in USD_LIKE)
+    has = bool(connected)
+    return {"connected": len(connected), "total": len(p["accounts"]),
+            "equity": p["totals"]["equity"] if has else None, "available": p["totals"]["available"] if has else None,
+            "unrealised_pl": p["totals"]["unrealized_pl"] if has else None,
+            "realised_pl": round(realised, 2) if has else None, "fees": round(fees, 2) if has else None,
+            "real_money_equity": p["real_money_equity"], "demo_equity": p["demo_equity"], "paper_equity": p["paper_equity"],
+            "currency": "USD", "issues": p["issues"][:5],
+            "_counts": {"open": len(p["positions"]), "orders": sum(a["summary"]["open_orders"] for a in connected),
+                        "without_stop": sum(1 for x in p["positions"] if not x.get("stop_loss"))}}
+
+
 def _weekly(db: Session) -> dict:
     from app.models import WeeklyReport
     r = db.scalar(select(WeeklyReport).order_by(WeeklyReport.generated_at.desc()).limit(1))
@@ -55,16 +81,17 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
     db.commit()
     conversations = db.scalar(select(func.count()).where(AIConversation.user_id == user.id))
     recent = db.scalars(select(AuditEvent).where(AuditEvent.user_id == user.id).order_by(AuditEvent.created_at.desc()).limit(8)).all()
+    acc = _accounts(db, user.id)
+    counts = acc.pop("_counts")
     return {
         "user": {"full_name": user.full_name},
         "current_phase": CURRENT_PHASE,
         "operating_mode": {"key": s.operating_mode, **MODE_INFO[s.operating_mode]},
         "base_currency": s.base_currency,
         "timezone": s.timezone,
-        # No broker is connected until Phase 6 — these are honest empty values, not samples.
-        "accounts": {"connected": 0, "equity": None, "available": None, "realised_pl": None, "unrealised_pl": None, "fees": None,
-                     "available_in_phase": 6},
-        "positions": {"open": 0, "orders": 0, "available_in_phase": 7},
+        # Real broker numbers (Phase 6). Empty values mean "nothing connected", never samples.
+        "accounts": acc,
+        "positions": counts,
         "strategies": {"active": 0, "available_in_phase": 5},
         "weekly_recommendation": _weekly(db),
         "risk": {"risk_per_trade_pct": s.risk_per_trade_pct, "daily_loss_limit_pct": s.daily_loss_limit_pct,

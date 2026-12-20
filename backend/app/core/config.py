@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     academy_max_file_mb: int = 25
 
+    # Broker connections (Phase 6). The gateway runs in Frankfurt and is the only place broker keys
+    # can be opened. This app only has the PUBLIC key, so it can seal keys but never open them.
+    gateway_url: str = ""
+    gateway_secret: str = ""  # shared secret used to sign requests to the gateway (32+ characters)
+    gateway_public_key: str = ""  # base64 X25519 public key (not secret)
+    paper_start_balance: float = 10000.0
+
     # Run database upgrades automatically when the server starts (used on Vercel).
     auto_migrate: bool = False
 

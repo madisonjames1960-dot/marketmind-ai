@@ -26,7 +26,7 @@ from app.research import sources as research
 from app.core.config import get_settings
 from app.models import AIConversation, AIMessage, User
 
-CURRENT_PHASE = 5
+CURRENT_PHASE = 6
 
 # Tests set this to a fake transport so no real internet is used.
 HTTP_TRANSPORT: httpx.BaseTransport | None = None
@@ -66,7 +66,10 @@ def get_platform_status(ctx: ToolContext, args: dict) -> dict:
         "current_phase": CURRENT_PHASE,
         "operating_mode": ctx.user.settings.operating_mode,
         "live_trading_enabled": False,
-        "connected_broker_accounts": 0,
+        "connected_broker_accounts": _account_count(ctx),
+        "broker_connections": "live: Binance, Bybit and OKX (read-only keys, through the Frankfurt gateway), MetaTrader 5 "
+                              "(through the free connector on the user's PC) and a paper account. MarketMind cannot place "
+                              "orders yet; keys that can withdraw are refused.",
         "market_universe": f"{len(UNIVERSE)} markets listed; research does not depend on broker accounts",
         "data_sources": {
             "crypto_and_listed_meme_coins": "connected (Coinbase public data, no key)",
@@ -98,16 +101,70 @@ def get_my_settings(ctx: ToolContext, args: dict) -> dict:
     }
 
 
+def _account_count(ctx: ToolContext) -> int:
+    from app.models import ConnectedAccount
+    return ctx.db.query(ConnectedAccount).filter(ConnectedAccount.user_id == ctx.user.id).count()
+
+
 def get_portfolio(ctx: ToolContext, args: dict) -> dict:
-    # Broker connections arrive in Phase 6. Until then there is genuinely no portfolio data.
-    return {"connected_accounts": [], "total_equity": None, "positions": [], "open_orders": [],
-            "data_available": False,
-            "note": "No broker or exchange account is connected. Portfolio data becomes available in Phase 6. Do not estimate balances."}
+    """Real broker data, copied from the latest sync. Never includes keys or full account numbers."""
+    from app.brokers import portfolio
+    p = portfolio.build(ctx.db, ctx.user.id)
+    if not p["accounts"]:
+        return {"connected_accounts": [], "total_equity": None, "positions": [], "open_orders": [], "data_available": False,
+                "note": "No broker, exchange or paper account is connected yet. The user can add one on the Connections page. "
+                        "Do not estimate balances."}
+    accounts = [{"label": a["label"], "broker": a["provider_name"], "type": a["environment"], "mode": a["access_mode"],
+                 "status": a["status"], "account": a["account_ref"], "currency": a["currency"],
+                 "last_update": a["last_sync_at"], "data_is_old": a["stale"], "summary": a["summary"],
+                 "open_orders": a.get("open_orders", [])[:20], "problem": a["last_error"]} for a in p["accounts"]]
+    return {"data_available": True, "currency": "USD", "total_equity": p["totals"]["equity"], "totals": p["totals"],
+            "real_money_equity": p["real_money_equity"], "demo_equity": p["demo_equity"], "paper_equity": p["paper_equity"],
+            "connected_accounts": accounts, "positions": p["positions"][:50], "exposure": p["exposure"],
+            "issues": p["issues"], "left_out_of_total": p["left_out_of_total"],
+            "note": "Figures come from the brokers' latest sync (the broker is the source of truth). Say which accounts are "
+                    "demo/paper vs real money. Positions were opened outside MarketMind — it cannot trade yet."}
 
 
 def get_trade_records(ctx: ToolContext, args: dict) -> dict:
-    return {"trades": [], "rejected_proposals": [], "data_available": False,
-            "note": "No trades or trade proposals exist yet. The trade journal is built in Phase 7."}
+    from app.models import BrokerTrade, ConnectedAccount
+    limit = max(1, min(int(args.get("limit") or 50), 200))
+    q = ctx.db.query(BrokerTrade, ConnectedAccount).join(ConnectedAccount, ConnectedAccount.id == BrokerTrade.account_id) \
+        .filter(ConnectedAccount.user_id == ctx.user.id)
+    sym = str(args.get("symbol") or "").upper().replace("/", "").strip()
+    if sym:
+        q = q.filter(BrokerTrade.symbol.ilike(f"%{sym[:20]}%"))
+    rows = q.order_by(BrokerTrade.executed_at.desc()).limit(limit).all()
+    trades = [{"account": a.label, "type": a.environment, "symbol": t.symbol, "side": t.side, "quantity": t.quantity,
+               "price": t.price, "fee": t.fee, "fee_currency": t.fee_currency, "realized_pl": t.realized_pl,
+               "pl_currency": t.pl_currency, "kind": t.kind, "time": t.executed_at.isoformat()} for t, a in rows]
+    realised: dict[str, float] = {}
+    for t, _ in rows:
+        if t.kind == "trade" and t.realized_pl is not None:
+            realised[t.pl_currency or "?"] = round(realised.get(t.pl_currency or "?", 0.0) + t.realized_pl, 2)
+    return {"data_available": bool(trades), "trades": trades, "realised_pl_in_these_rows": realised,
+            "rejected_proposals": [],
+            "note": ("Broker history copied from connected accounts (recent fills only — exchanges limit how far back keys can read). "
+                     "Deposits and withdrawals are listed separately and are never profit. MarketMind's own trade journal and "
+                     "rejected proposals arrive in Phase 7.") if trades else
+                    "No broker history yet. Connect an account on the Connections page, then sync."}
+
+
+def sync_my_accounts(ctx: ToolContext, args: dict) -> dict:
+    """Permitted workflow: refresh exchange accounts now (read-only)."""
+    from app.brokers import service
+    from app.models import ConnectedAccount
+    out = []
+    for a in ctx.db.query(ConnectedAccount).filter(ConnectedAccount.user_id == ctx.user.id, ConnectedAccount.provider.in_(service.CRYPTO)):
+        try:
+            r = service.sync(ctx.db, a)
+        except service.ConnectError as e:
+            r = {"ok": False, "message": e.message}
+        out.append({"account": a.label, **r})
+    audit.record(ctx.db, "ai_sync_accounts", "ai", ctx.user.id, {"accounts": len(out)}, ctx.ip)
+    ctx.db.commit()
+    return {"synced": out, "note": "MetaTrader 5 updates itself from the user's PC; paper accounts need no sync." if out else
+            "No exchange accounts to sync."}
 
 
 def search_my_chats(ctx: ToolContext, args: dict) -> dict:
@@ -485,8 +542,10 @@ TOOLS: list[Tool] = [
          "read", {"type": "object", "properties": {}}, get_my_settings),
     Tool("get_portfolio", "Connected accounts, equity, positions and open orders from brokers.",
          "read", {"type": "object", "properties": {}}, get_portfolio),
-    Tool("get_trade_records", "Trade journal: past trades, rejected proposals and why.",
-         "read", {"type": "object", "properties": {}}, get_trade_records),
+    Tool("get_trade_records", "Trade history copied from connected brokers (fills, realised profit/loss, fees, deposits). Optional symbol filter.",
+         "read", {"type": "object", "properties": {"symbol": {"type": "string"}, "limit": {"type": "integer"}}}, get_trade_records),
+    Tool("sync_my_accounts", "Refresh the user's exchange accounts now (read-only: balances, positions, orders). Cannot trade.",
+         "workflow", {"type": "object", "properties": {}}, sync_my_accounts),
     Tool("search_my_chats", "Search the user's earlier MarketMind conversations by keyword.",
          "read", {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}, search_my_chats),
     Tool("list_markets", "The MarketMind market list (forex, commodities, crypto, stocks, ETFs, derivatives) with what can be researched and what can be traded.",

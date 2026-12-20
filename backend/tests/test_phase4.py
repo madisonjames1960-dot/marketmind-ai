@@ -414,7 +414,7 @@ def test_retry_redoes_notes_without_reading_again(logged_in, fake):
 
 
 def test_ai_tools_search_the_library_and_cite_it(logged_in, fake):
-    assert len(TOOLS) == 23
+    assert len(TOOLS) == 24
     with SessionLocal() as db:
         u = db.query(User).one()
         ctx = ToolContext(db=db, user=u)
@@ -436,7 +436,7 @@ def test_ai_tools_search_the_library_and_cite_it(logged_in, fake):
         lst = run_tool(ctx, "list_academy_sources", {})["data"]["sources"]
         assert lst[0]["strategies_found"] == 1
         status = run_tool(ctx, "get_platform_status", {})
-        assert status["current_phase"] == 5 and "connected" in status["academy_file_store"]
+        assert status["current_phase"] >= 5 and "connected" in status["academy_file_store"]
 
 
 def test_system_prompt_explains_the_library_honestly():

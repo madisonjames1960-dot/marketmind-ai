@@ -425,3 +425,108 @@ class BacktestRun(Base):
         Index("ix_backtest_runs_spec", "spec_id", "created_at"),
         CheckConstraint("status IN ('queued','loading','testing','done','failed')", name="ck_backtest_status"),
     )
+
+
+# ---------------------------------------------------------------- Phase 6: broker connections
+
+BROKER_PROVIDERS = ("paper", "binance", "bybit", "okx", "mt5")
+
+
+class ConnectedAccount(Base):
+    """One broker/exchange account. access_mode stays 'read_only' or 'paper' in Phase 6;
+    'live_trading' can only be switched on in Phase 7 after the safety tests pass (DB check)."""
+
+    __tablename__ = "connected_accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    label: Mapped[str] = mapped_column(String(80), nullable=False)
+    environment: Mapped[str] = mapped_column(String(10), nullable=False)  # demo | live
+    access_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="read_only")
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="awaiting_credentials")
+    account_ref_masked: Mapped[str | None] = mapped_column(String(40))
+    base_currency: Mapped[str | None] = mapped_column(String(10))
+    permissions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # what the broker says the key can do
+    capabilities: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # what MarketMind can do with it
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("provider IN ('paper','binance','bybit','okx','mt5')", name="ck_accounts_provider"),
+        CheckConstraint("environment IN ('demo','live')", name="ck_accounts_env"),
+        CheckConstraint("access_mode IN ('read_only','paper')", name="ck_accounts_mode"),  # no live trading in Phase 6
+        CheckConstraint("status IN ('awaiting_credentials','awaiting_connector','connected','error','disabled')", name="ck_accounts_status"),
+    )
+
+
+class EncryptedCredential(Base):
+    """Broker API keys, sealed with the gateway's public key. The main app can seal but
+    cannot open them — only the Frankfurt gateway holds the private key."""
+
+    __tablename__ = "encrypted_credentials"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), primary_key=True)
+    sealed: Mapped[str] = mapped_column(Text, nullable=False)
+    key_id: Mapped[str] = mapped_column(String(20), nullable=False)
+    api_key_hint: Mapped[str] = mapped_column(String(12), nullable=False)  # last 4 characters, for display only
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class ConnectorToken(Base):
+    """Token for the Windows MT5 connector. Only a SHA-256 hash is stored."""
+
+    __tablename__ = "connector_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PortfolioSnapshot(Base):
+    """What the broker reported at one moment. Broker data is the source of truth."""
+
+    __tablename__ = "portfolio_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    equity: Mapped[float | None] = mapped_column(Float)
+    available: Mapped[float | None] = mapped_column(Float)
+    margin_used: Mapped[float | None] = mapped_column(Float)
+    unrealized_pl: Mapped[float | None] = mapped_column(Float)
+    balances: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    positions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    open_orders: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    checks: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # reconciliation results
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+
+    __table_args__ = (Index("ix_snapshots_account_time", "account_id", "taken_at"),)
+
+
+class BrokerTrade(Base):
+    """Fills read from the broker (history). Never edited by the AI."""
+
+    __tablename__ = "broker_trades"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False)
+    broker_trade_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(40), nullable=False)
+    side: Mapped[str] = mapped_column(String(10), nullable=False)
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    price: Mapped[float] = mapped_column(Float, nullable=False)
+    fee: Mapped[float | None] = mapped_column(Float)
+    fee_currency: Mapped[str | None] = mapped_column(String(10))
+    realized_pl: Mapped[float | None] = mapped_column(Float)
+    pl_currency: Mapped[str | None] = mapped_column(String(10))
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="trade")  # trade | deposit | withdrawal (never counted as P/L)
+
+    __table_args__ = (Index("uq_broker_trades", "account_id", "broker_trade_id", unique=True),
+                      Index("ix_broker_trades_time", "account_id", "executed_at"))

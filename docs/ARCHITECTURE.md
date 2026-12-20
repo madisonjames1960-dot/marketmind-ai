@@ -26,9 +26,11 @@ MarketMind AI has four main parts:
  ┌────────┐  ┌────────────────────────────┐
  │Database│  │ Outside services            │
  │[Postgres│  │ AI models, market data,     │
- │ on Neon]│  │ news, brokers (MT5, Binance,│
- └────────┘  │ Coinbase, IBKR)              │
-             └────────────────────────────┘
+ │ on Neon]│  │ news                        │
+ └────────┘  └────────────────────────────┘
+     │
+     ├──► Broker gateway [Frankfurt, Vercel] ──► Binance, Bybit, OKX (read-only)
+     └──◄ MT5 connector [your Windows PC] ◄── MetaTrader 5 terminal
 ```
 
 The website never talks to a broker or AI model directly. Everything goes through the backend, so your secret keys never reach your phone or browser.
@@ -123,7 +125,7 @@ In Phase 1 you can see the mode switch, but only Research Only can be selected. 
 - Passwords are scrambled with Argon2 (a strong one-way method). We never store the real password.
 - Login uses a secure cookie the browser's JavaScript cannot read (`httpOnly`).
 - Too many wrong logins → that email is locked for 15 minutes.
-- Broker keys (Phase 6) will be encrypted and only the execution section can open them. The AI chat can never see them.
+- Broker keys (Phase 6) are sealed (libsodium sealed box, X25519) the moment they arrive. The main backend holds only the **public** key, so it can seal but never open them. Only the Frankfurt broker gateway holds the private key. The AI chat can never see keys. Keys that can withdraw are refused; if withdrawal is switched on later, the next sync deletes the key.
 - Web pages, social posts, documents and video transcripts are treated as **untrusted**. They can never give the AI orders.
 
 ## 8. The Academy (Phase 4)
@@ -161,3 +163,21 @@ Add (YouTube link / file / pasted text)
 | Background jobs + Redis (Phase 3+) | Upstash Redis free tier, or a small VPS | Free / ~$5 per month |
 
 When real money and autonomous trading come in (Phase 7), the backend should move to an always-on server (~$5–7/month), because a sleeping server cannot watch open trades. The risk worker and watchdog run there as a separate process from the AI.
+
+## 10. Broker connections (Phase 6)
+
+Why a separate gateway: Binance and Bybit block US servers (tested 20 Dec: Binance 451, Bybit 403 from Vercel `iad1`; all three answer from `fra1`). The main backend stays in the US next to its database; a tiny second Vercel project (`gateway/`) runs in **Frankfurt**.
+
+```
+Browser ──(API key typed once)──► Backend [US] ── seals key with gateway PUBLIC key ──► Neon (ciphertext only)
+Backend ──signed request {provider, demo/live, sealed key}──► Gateway [Frankfurt]
+Gateway ── opens key with PRIVATE key ── GET-only calls ──► Binance / Bybit / OKX
+Gateway ──normalised balances, positions, orders, fills──► Backend ──► portfolio_snapshots, broker_trades
+MT5 connector [user's Windows PC] ──Bearer connector code──► Backend /api/connector/mt5/push (every minute)
+```
+
+- The gateway has **no database access** and stores nothing. It only accepts requests signed with `GATEWAY_SECRET` (HMAC-SHA256 of `timestamp.body`, max 60 s old). It contains only GET calls — no order, transfer or withdrawal code exists in it.
+- A key with withdraw permission is refused before any account data is read (Binance `apiRestrictions.enableWithdrawals`, Bybit `Wallet: Withdraw`, OKX `perm` contains `withdraw`).
+- The MT5 connector reads from the logged-in MT5 terminal with the official `MetaTrader5` Python package and never calls `order_send`. It never sees the MT5 password. Its code (`mmc_…`) is stored only as a SHA-256 hash; a new code revokes the old one.
+- The broker is the source of truth. Each sync stores a snapshot and a reconciliation note: positions opened/closed since last time, positions with no stop-loss at the broker, parts that could not be read, currency changes.
+- Accounts can only be `read_only` or `paper` (database check). `live_trading` is added in Phase 7 together with the risk engine.

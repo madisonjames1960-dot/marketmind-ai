@@ -55,7 +55,11 @@ The YouTube Data API key was not needed. Captions are never downloaded or scrape
 
 | Broker | Markets | Note |
 |---|---|---|
-| MetaTrader 5 | Forex, gold, indices | MT5's Python link only runs on Windows. Needs a small Windows server or a bridge service like MetaApi. |
-| Binance | Crypto | May be restricted in some countries — check yours. |
-| Coinbase Advanced | Crypto | Good API, has sandbox. |
-| Interactive Brokers | Stocks, ETFs, futures, options | Needs their gateway program running. |
+| MetaTrader 5 | Forex, gold, indices, CFDs | Free connector on the owner's Windows PC (`connector/`, Python + `MetaTrader5` package, stdlib HTTP). MetaApi was rejected: no permanent free tier (~$30/month). |
+| Binance | Crypto spot + USD-M futures | Through the Frankfurt gateway (US servers are blocked). Demo = Binance Demo Trading (`demo-api`/`demo-fapi`), falls back to the old spot/futures testnet. |
+| Bybit | Crypto (Unified account) | Through the Frankfurt gateway. Demo = `api-demo.bybit.com`, falls back to testnet. |
+| OKX | Crypto spot, swaps, futures | Through the Frankfurt gateway. Demo = header `x-simulated-trading: 1`. Needs the key's passphrase. |
+| Paper account | — | Built in, no broker. |
+| PyPI `pynacl` 1.6.2 | Sealing / opening broker keys (libsodium sealed box) | Free library, in both `backend/` and `gateway/`. |
+
+Coinbase Advanced and Interactive Brokers from the original plan were not built: the owner uses MT5, Binance, Bybit and OKX. They can be added to the gateway later the same way.

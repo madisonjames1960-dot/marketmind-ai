@@ -57,12 +57,23 @@ All three belong to a user (`ON DELETE CASCADE`). Deleting a source deletes its 
 
 `strategy_rules` and `backtest_runs` belong to a user (`ON DELETE CASCADE`). A run's links to its strategy form and rules are `ON DELETE SET NULL`, so deleting an Academy source keeps its tests (they hold their own copy of the rules). **Tests can't be deleted:** a database trigger (`trg_backtest_runs_no_delete`) blocks deleting a run unless its owner's account is being deleted.
 
+## Phase 6 tables (built) — migration `0007`
+
+| Table | Holds |
+|---|---|
+| `connected_accounts` | One row per account: provider (`paper`, `binance`, `bybit`, `okx`, `mt5`), name, `demo`/`live`, access mode (only `read_only` or `paper` allowed — database check), status, masked account number (last 4), currency, permissions the broker reported for the key, capabilities (MT5 server, leverage), last sync time and last error. |
+| `encrypted_credentials` | The sealed API key (base64 sealed box — only the Frankfurt gateway can open it), which gateway key sealed it, and the last 4 characters of the API key for display. No plain key or secret is ever stored. |
+| `connector_tokens` | MT5 connector codes, stored only as SHA-256 hashes, with last-used and revoked times. |
+| `portfolio_snapshots` | What the broker reported at one moment: currency, equity, available, margin used, open P/L, balances, positions, open orders (JSON) and the reconciliation checks. |
+| `broker_trades` | Fills/deals copied from the broker, unique per (account, broker trade id): symbol, side, size, price, fee, realised P/L and its currency, time, kind (`trade`, `deposit`, `withdrawal` — deposits/withdrawals are never profit). |
+
+All belong to an account that belongs to a user (`ON DELETE CASCADE`): removing a connection deletes its sealed key, codes, snapshots and copied history.
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 6 | `connected_accounts`, `encrypted_credentials` (encrypted with a key kept outside the database), `account_permissions` |
-| 7 | `trade_proposals`, `orders` (with unique idempotency key to block duplicate orders), `fills`, `positions`, `paper_orders`, `portfolio_snapshots`, `risk_limits`, `risk_events`, `trade_journal` (append-only) |
+| 7 | `trade_proposals`, `orders` (with unique idempotency key to block duplicate orders), `fills`, `positions`, `paper_orders`, `risk_limits`, `risk_events`, `trade_journal` (append-only) |
 | 8 | `agent_runs` scoring, `strategy_health` |
 
 ## Retention

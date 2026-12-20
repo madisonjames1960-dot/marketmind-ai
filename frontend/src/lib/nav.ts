@@ -13,7 +13,7 @@ export const NAV: NavItem[] = [
     blurb: "Every Sunday: 100-point scores for the whole market list, top three opportunities, markets to avoid, events and risks. Refreshed Monday and during the week. Works even for markets you have no account for." },
   { key: "analyst", label: "AI Analyst", href: "/app/analyst", icon: Bot, phase: 1, blurb: "Ask questions. The AI uses real tools to check facts." },
   { key: "connections", label: "Connections", href: "/app/connections", icon: Link2, phase: 6,
-    blurb: "Connect MetaTrader 5, Binance, Coinbase Advanced and Interactive Brokers. Read-only first. Withdrawal permission is never requested." },
+    blurb: "Connect MetaTrader 5, Binance, Bybit and OKX, or use a paper account. Read-only first. Keys that can withdraw are refused." },
   { key: "trading", label: "Trading", href: "/app/trading", icon: CandlestickChart, phase: 7,
     blurb: "Trade proposals, approvals and paper trading. Every order passes the independent risk engine and carries a stop-loss held at your broker." },
   { key: "portfolio", label: "Portfolio", href: "/app/portfolio", icon: BriefcaseBusiness, phase: 6,
@@ -29,4 +29,4 @@ export const NAV: NavItem[] = [
   { key: "settings", label: "Settings", href: "/app/settings", icon: Settings, phase: 1, blurb: "Your profile, timezone, currency and AI answer style." },
 ];
 
-export const CURRENT_PHASE = 5;
+export const CURRENT_PHASE = 6;

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Activity, ArrowRight, Bot, CalendarRange, CheckCircle2, CircleDashed, Link2, Send, ShieldHalf, Wallet } from "lucide-react";
+import { money } from "@/lib/brokers";
 import { api } from "@/lib/api";
 import { CURRENT_PHASE } from "@/lib/nav";
 import { useUser } from "@/lib/user";
@@ -11,8 +12,9 @@ type Dashboard = {
   operating_mode: { key: string; label: string; description: string };
   base_currency: string;
   timezone: string;
-  accounts: { connected: number };
-  positions: { open: number; orders: number };
+  accounts: { connected: number; total: number; equity: number | null; unrealised_pl: number | null; realised_pl: number | null;
+    fees: number | null; real_money_equity: number; issues: string[] };
+  positions: { open: number; orders: number; without_stop: number };
   risk: { risk_per_trade_pct: number; daily_loss_limit_pct: number; weekly_loss_limit_pct: number; max_positions: number; leverage_enabled: boolean };
   system: { database: string; ai_connected: boolean; ai_provider: string | null };
   conversations: number;
@@ -37,11 +39,7 @@ function Card({ title, icon: Icon, children, className = "" }: { title: string; 
   );
 }
 
-function Empty({ text, phase }: { text: string; phase: number }) {
-  return (
-    <p className="text-sm text-muted">{text} <span className="whitespace-nowrap rounded-full bg-panel-2 px-2 py-0.5 text-[11px] text-faint">Phase {phase}</span></p>
-  );
-}
+const pl = (v: number | null) => (v ?? 0) < 0 ? "text-down" : (v ?? 0) > 0 ? "text-up" : "";
 
 function timeAgo(iso: string) {
   const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -93,13 +91,25 @@ export default function Overview() {
       {d && (
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Card title="Account equity" icon={Wallet}>
-            <p className="num text-3xl font-semibold text-faint">—</p>
-            <div className="mt-3"><Empty text="No broker connected yet, so there are no balances to show." phase={6} /></div>
+            {d.accounts.connected === 0 ? (
+              <>
+                <p className="num text-3xl font-semibold text-faint">—</p>
+                <p className="mt-3 text-sm text-muted">No account connected yet, so there are no balances to show.</p>
+                <Link href="/app/connections" className="mt-2 inline-flex items-center gap-1 text-sm text-accent hover:underline">Connect an account <ArrowRight className="h-3.5 w-3.5" /></Link>
+              </>
+            ) : (
+              <>
+                <p className="num text-3xl font-semibold">{money(d.accounts.equity)}</p>
+                <p className="mt-1 text-xs text-faint">{d.accounts.connected} account(s) · real money {money(d.accounts.real_money_equity)}</p>
+                {d.accounts.issues[0] && <p className="mt-2 text-xs text-warn">{d.accounts.issues[0]}</p>}
+              </>
+            )}
             <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line-soft pt-4 text-xs text-faint">
-              <div><p>Realised P/L</p><p className="num mt-1 text-sm">—</p></div>
-              <div><p>Unrealised</p><p className="num mt-1 text-sm">—</p></div>
-              <div><p>Fees</p><p className="num mt-1 text-sm">—</p></div>
+              <div><p>Realised (30d)</p><p className={`num mt-1 text-sm ${pl(d.accounts.realised_pl)}`}>{money(d.accounts.realised_pl)}</p></div>
+              <div><p>Open P/L</p><p className={`num mt-1 text-sm ${pl(d.accounts.unrealised_pl)}`}>{money(d.accounts.unrealised_pl)}</p></div>
+              <div><p>Fees (30d)</p><p className="num mt-1 text-sm">{money(d.accounts.fees)}</p></div>
             </div>
+            {d.accounts.connected > 0 && <Link href="/app/portfolio" className="mt-4 inline-flex items-center gap-1 text-sm text-accent hover:underline">Open Portfolio <ArrowRight className="h-3.5 w-3.5" /></Link>}
           </Card>
 
           <Card title="This week's focus" icon={CalendarRange}>
@@ -136,7 +146,9 @@ export default function Overview() {
               <div><p className="num text-2xl font-semibold">{d.positions.orders}</p><p className="text-xs text-faint">Open orders</p></div>
               <div><p className="num text-2xl font-semibold">{d.accounts.connected}</p><p className="text-xs text-faint">Accounts</p></div>
             </div>
-            <p className="mt-4 text-xs text-faint">Real numbers from your broker appear once accounts are connected.</p>
+            {d.positions.without_stop > 0
+              ? <p className="mt-4 text-xs text-warn">{d.positions.without_stop} position(s) have no stop-loss at the broker.</p>
+              : <p className="mt-4 text-xs text-faint">{d.accounts.connected ? "Straight from your brokers. MarketMind cannot trade yet." : "Real numbers from your broker appear once accounts are connected."}</p>}
           </Card>
 
           <Card title="System health" icon={Activity}>
