@@ -2,6 +2,7 @@
 no code changes needed. Both providers support tool calling."""
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -213,6 +214,10 @@ def _read_stream(r: httpx.Response, on_text: Callable[[str], None]) -> dict:
                     slot["function"]["name"] = fn["name"]
                 if fn.get("arguments"):
                     slot["function"]["arguments"] += fn["arguments"]
+                for k, v in tc.items():
+                    # keep anything else Google sends with the call (Gemini 3 needs its thought signature back next round)
+                    if k not in ("index", "id", "type", "function") and v is not None:
+                        slot[k] = {**slot[k], **v} if isinstance(v, dict) and isinstance(slot.get(k), dict) else v
     tool_calls = []
     for n, c in enumerate(calls.values()):
         c["id"] = c["id"] or f"call_{n}"
@@ -224,10 +229,8 @@ _AVAILABLE: tuple[list[str] | None, float] | None = None  # (model names Google 
 
 
 def _is_plain_flash(name: str) -> bool:
-    """A normal Gemini flash chat model (not image, speech, live, preview-only extras or embeddings)."""
-    n = name.lower()
-    return n.startswith("gemini-") and "flash" in n and not any(
-        w in n for w in ("image", "tts", "audio", "live", "embedding", "exp", "thinking", "8b", "lite"))
+    """A normal numbered Gemini flash chat model like gemini-3.9-flash (not image, speech, live, lite or preview extras)."""
+    return re.fullmatch(r"gemini-\d+(\.\d+)?-flash", name) is not None
 
 
 def reset_model_health() -> None:
@@ -243,7 +246,9 @@ class GeminiProvider(OpenAIProvider):
     (no waiting, and the tool rounds already done are kept). Thinking is set low, because long thinking made answers slow."""
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
-    FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash")
+    # Lighter "lite" models come last: quicker and with their own free-tier limits, used when every flash model is busy.
+    FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+                       "gemini-3.5-flash-lite")
     # Least thinking first (3 Flash: minimal level; 2.5: 1,024-token budget). A model that refuses a setting gets the next one;
     # None means no setting at all, the last resort.
     EFFORTS = ("minimal", "low", None)
@@ -278,7 +283,8 @@ class GeminiProvider(OpenAIProvider):
         if names:
             # skip models Google no longer offers, and add any newer plain "flash" chat models it does offer
             listed = [m for m in models if m in names]
-            newer = sorted((n for n in names if _is_plain_flash(n) and n not in models), reverse=True)
+            newer = sorted((n for n in names if _is_plain_flash(n) and n not in models),
+                           key=lambda n: [int(x) for x in re.findall(r"\d+", n)], reverse=True)
             models = (listed + newer) or models
         fresh, busy = [], []
         for m in models:
@@ -352,8 +358,10 @@ class GeminiProvider(OpenAIProvider):
                     _MODEL_HEALTH[m] = ("retired", monotonic() + RETIRED_FOR_S)
                 elif status in BUSY_STATUSES:
                     _MODEL_HEALTH[m] = ("busy", monotonic() + BUSY_FOR_S)
-                else:
+                elif status != 400:
                     raise ProviderError(f"gemini returned status {status}")
+                # 400 with every thinking setting: this model won't take this conversation (e.g. another model's tool
+                # round); the next model may, so carry on without marking this one
                 last = ProviderError(f"gemini returned status {status}")
             if attempt == 0:
                 sleep(self.ALL_BUSY_WAIT)

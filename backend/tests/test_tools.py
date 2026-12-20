@@ -251,7 +251,7 @@ def test_retired_model_is_remembered_and_tool_rounds_are_not_redone():
     from app.ai.tools import tool_specs
     r = p.run("sys", [{"role": "user", "content": "hi"}], tool_specs()[:1], lambda n, a: tool_runs.append(n) or {"ok": 1})
     assert r.text == "done" and tool_runs == ["get_my_settings"]  # the tool ran once, not again after the busy answer
-    assert tried == ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"]
+    assert tried == ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.7-flash"]
     tried.clear()
     p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
     assert "gemini-2.5-flash" not in tried
@@ -338,8 +338,12 @@ def test_streamed_tool_call_is_rebuilt_from_pieces_and_run_once():
         if len(rounds) == 1:
             return httpx.Response(200, text=_sse(
                 {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                                        "extra_content": {"google": {"thought_signature": "sig-1"}},
                                                         "function": {"name": "get_my_settings", "arguments": "{\"a\""}}]}}]},
                 {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": ": 1}"}}]}}]}))
+        sent_call = [m for m in json.loads(req.content)["messages"] if m.get("tool_calls")][0]["tool_calls"][0]
+        assert sent_call["extra_content"] == {"google": {"thought_signature": "sig-1"}}  # signature goes back to Gemini
+        assert sent_call["function"] == {"name": "get_my_settings", "arguments": '{"a": 1}'}
         return httpx.Response(200, text=_sse({"choices": [{"delta": {"content": "Your risk is 0.25%."}}]}))
 
     p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
@@ -403,3 +407,18 @@ def test_gemini_asks_which_models_exist_skips_gone_ones_and_adds_newer_flash():
     assert tried == ["gemini-3.6-flash", "gemini-3.9-flash"] and r.text == "ok from gemini-3.9-flash"
     p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
     assert len(gets) == 1  # asked once, then remembered
+
+
+def test_a_model_that_refuses_the_conversation_hands_it_to_the_next_one():
+    from app.ai.providers import GeminiProvider
+    tried = []
+
+    def handler(req):
+        m = json.loads(req.content)["model"]
+        tried.append(m)
+        if m == "gemini-3.8-flash":
+            return httpx.Response(400, json={"error": "missing thought signature"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {m}"}}]})
+
+    r = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler)).run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
+    assert r.text == "ok from gemini-2.5-flash" and tried == ["gemini-3.8-flash"] * 3 + ["gemini-2.5-flash"]
