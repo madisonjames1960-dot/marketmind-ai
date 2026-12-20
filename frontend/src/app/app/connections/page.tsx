@@ -10,9 +10,9 @@ import { type Account, type Env, type Provider, STATUS, ago, money, toneClass } 
 
 const PROVIDERS: { key: Provider; name: string; line: string }[] = [
   { key: "mt5", name: "MetaTrader 5", line: "Forex, gold and CFDs through your MT5 broker. Uses a free connector on your Windows PC." },
-  { key: "binance", name: "Binance", line: "Crypto spot and USD-M futures. Read-only API key." },
-  { key: "bybit", name: "Bybit", line: "Crypto (Unified account). Read-only API key." },
-  { key: "okx", name: "OKX", line: "Crypto spot, swaps and futures. Read-only API key + passphrase." },
+  { key: "binance", name: "Binance", line: "Crypto spot and USD-M futures. API key: read-only, or with spot trading if MarketMind may trade." },
+  { key: "bybit", name: "Bybit", line: "Crypto (Unified account). API key: read-only, or with spot trading if MarketMind may trade." },
+  { key: "okx", name: "OKX", line: "Crypto spot, swaps and futures. API key + passphrase: read-only, or with trade if MarketMind may trade." },
   { key: "paper", name: "Paper account", line: "Pretend money for practice. Ready at once, no broker needed." },
 ];
 
@@ -21,26 +21,27 @@ const KEY_STEPS: Record<"binance" | "bybit" | "okx", Record<Env, string[]>> = {
     live: ["Log in at binance.com → Profile → API Management → Create API → System generated.",
       "Name it “MarketMind”. Under permissions leave ONLY “Enable Reading” ticked.",
       "Never tick “Enable Withdrawals” — MarketMind refuses keys that can withdraw.",
-      "IP access: “Unrestricted” is fine for a read-only key. Copy the API Key and Secret Key."],
+      "Only if MarketMind may trade for you: also tick “Enable Spot & Margin Trading” (MarketMind never borrows) and limit the key to trusted IPs if you can.",
+      "Copy the API Key and Secret Key."],
     demo: ["On Binance, switch to Demo Trading, then open API Management and create a key there.",
-      "Leave only reading switched on. Copy the API Key and Secret Key.",
+      "Leave only reading switched on, or also tick spot trading if MarketMind may place demo trades. Copy the API Key and Secret Key.",
       "Older spot-testnet keys (testnet.binance.vision) also work."],
   },
   bybit: {
     live: ["Log in at bybit.com → your profile → API → Create New Key → System-generated API Keys.",
-      "Choose “Read-Only”. Leave every box unticked.",
+      "Choose “Read-Only”. Or, only if MarketMind may trade: “Read-Write” with just Spot → Trade ticked.",
       "Do not give it Wallet → Withdraw. MarketMind refuses keys that can withdraw.",
       "Copy the API Key and Secret."],
     demo: ["On Bybit, switch to Demo Trading (top-right menu), then create an API key there.",
-      "Choose “Read-Only”. Copy the API Key and Secret."],
+      "Choose “Read-Only”, or “Read-Write” with only Spot → Trade if MarketMind may place demo trades. Copy the API Key and Secret."],
   },
   okx: {
     live: ["Log in at okx.com → your profile → API → Create API key.",
-      "Permissions: tick “Read” only. Never tick “Withdraw”.",
+      "Permissions: tick “Read” (and “Trade” only if MarketMind may trade). Never tick “Withdraw”.",
       "Set a passphrase and write it down — OKX needs it with every request.",
       "Copy the API key, Secret key and your passphrase."],
     demo: ["On OKX go to Trade → Demo trading, then Personal center → Demo Trading API → Create.",
-      "Permissions: “Read” only. Set a passphrase and copy the key, secret and passphrase."],
+      "Permissions: “Read” (and “Trade” if MarketMind may place demo trades). Set a passphrase and copy the key, secret and passphrase."],
   },
 };
 
@@ -216,7 +217,7 @@ function Wizard({ onClose, onChanged }: { onClose: () => void; onChanged: () => 
                   <button key={e} type="button" onClick={() => setEnv(e)}
                     className={`rounded-xl border p-3 text-left text-sm ${env === e ? "border-accent bg-accent/10" : "border-line bg-panel-2"}`}>
                     <span className="font-medium">{e === "demo" ? "Demo" : "Real money"}</span>
-                    <span className="mt-0.5 block text-xs text-muted">{e === "demo" ? "Practice money from the broker." : "Your actual funds. Still read-only."}</span>
+                    <span className="mt-0.5 block text-xs text-muted">{e === "demo" ? "Practice money from the broker." : "Your actual funds. Read-only until you unlock real money."}</span>
                   </button>
                 ))}
               </div>
@@ -359,7 +360,7 @@ export default function ConnectionsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Connections</h1>
-          <p className="mt-1 text-sm text-muted">Link your MetaTrader 5, Binance, Bybit and OKX accounts, or use a paper account. Read-only for now.</p>
+          <p className="mt-1 text-sm text-muted">Link your MetaTrader 5, Binance, Bybit and OKX accounts, or use a paper account.</p>
         </div>
         {!adding && <button onClick={() => setAdding(true)} className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-strong"><Plus className="h-4 w-4" />Add connection</button>}
       </div>
@@ -367,7 +368,7 @@ export default function ConnectionsPage() {
       <div className="flex gap-3 rounded-2xl border border-up/25 bg-up/5 p-4 text-sm">
         <ShieldCheck className="h-5 w-5 shrink-0 text-up" />
         <ul className="space-y-1 text-muted">
-          <li><b className="text-text">Read-only.</b> MarketMind reads balances, positions and history. It cannot place trades yet.</li>
+          <li><b className="text-text">Read-only until you say so.</b> Demo accounts trade only after you switch trading on in the <Link href="/app/risk" className="text-accent hover:underline">Risk Centre</Link>. Real money needs the unlock checklist there.</li>
           <li><b className="text-text">No withdrawals, ever.</b> Keys that can withdraw money are refused and deleted.</li>
           <li><b className="text-text">Your broker is the source of truth.</b> If numbers differ, the broker&apos;s figures win.</li>
         </ul>

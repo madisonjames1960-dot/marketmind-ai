@@ -43,6 +43,9 @@ class SettingsOut(BaseModel):
     monthly_review_pct: float
     max_positions: int
     leverage_enabled: bool
+    emergency_stop: bool = False
+    live_max_risk_usd: float = 2.0
+    live_daily_loss_usd: float = 5.0
     modes: dict
 
 
@@ -61,7 +64,8 @@ def _out(user: User, s: UserSettings) -> SettingsOut:
         operating_mode=s.operating_mode, experience_level=s.experience_level, answer_style=s.answer_style,
         risk_per_trade_pct=s.risk_per_trade_pct, daily_loss_limit_pct=s.daily_loss_limit_pct,
         weekly_loss_limit_pct=s.weekly_loss_limit_pct, monthly_review_pct=s.monthly_review_pct,
-        max_positions=s.max_positions, leverage_enabled=s.leverage_enabled, modes=MODE_INFO,
+        max_positions=s.max_positions, leverage_enabled=s.leverage_enabled, emergency_stop=bool(s.emergency_stop),
+        live_max_risk_usd=s.live_max_risk_usd, live_daily_loss_usd=s.live_daily_loss_usd, modes=MODE_INFO,
     )
 
 

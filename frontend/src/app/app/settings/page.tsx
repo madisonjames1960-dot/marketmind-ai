@@ -104,22 +104,24 @@ export default function SettingsPage() {
         </div>
       </Section>
 
-      <Section title="Operating mode" desc="Trading modes unlock only after their phase is built and passes its safety tests.">
+      <Section title="Operating mode" desc="How trades may happen. Every trade still passes the safety checks, and real money always needs your tap.">
         <div className="grid gap-2 sm:grid-cols-2">
           {Object.entries(s.modes).map(([key, m]) => (
-            <div key={key} className={`rounded-xl border p-3.5 ${s.operating_mode === key ? "border-up/40 bg-up/5" : "border-line bg-panel-2"} ${!m.available ? "opacity-70" : ""}`}>
+            <button key={key} type="button" disabled={!m.available} onClick={() => key !== s.operating_mode && save({ operating_mode: key })}
+              className={`rounded-xl border p-3.5 text-left transition ${s.operating_mode === key ? "border-up/40 bg-up/5" : "border-line bg-panel-2 hover:border-faint"} ${!m.available ? "opacity-70" : ""}`}>
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium">{m.label}</p>
                 {s.operating_mode === key ? <span className="text-[11px] text-up">Active</span>
                   : !m.available && <span className="flex items-center gap-1 text-[11px] text-faint"><Lock className="h-3 w-3" />Phase {m.unlocks_in_phase}</span>}
               </div>
               <p className="mt-1 text-xs text-muted">{m.description}</p>
-            </div>
+            </button>
           ))}
         </div>
+        {s.emergency_stop && <p className="mt-3 text-sm text-down">The emergency stop is on, so no new trades can start in any mode.</p>}
       </Section>
 
-      <Section title="Risk limits" desc="Safe starting limits for a $100–$300 account. Editable when the risk engine is built (Phase 7).">
+      <Section title="Risk limits" desc="Safe starting limits for a $100–$300 account. The risk engine checks them before every trade. Real-money caps are in the Risk Centre.">
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {[["Risk per trade", `${s.risk_per_trade_pct}%`], ["Daily loss limit", `${s.daily_loss_limit_pct}%`], ["Weekly loss limit", `${s.weekly_loss_limit_pct}%`],
             ["Monthly review at", `${s.monthly_review_pct}% drawdown`], ["Max open positions", s.max_positions], ["Leverage", s.leverage_enabled ? "On" : "Off"]].map(([k, v]) => (

@@ -169,7 +169,8 @@ def missing(fields: dict) -> list[str]:
 def gates(fields: dict, lab: dict | None = None) -> list[dict]:
     """The checks a strategy must pass before it could ever trade.
     lab = the latest finished Strategy Lab test for this form (strategy.service.latest_lab), if any.
-    Checks 2-5 come from that test; checks 6-7 arrive in Phase 7."""
+    Checks 2-5 come from that test. Checks 6-7 happen on the Trading page (Phase 7): a strategy whose Lab verdict
+    is Passed can be switched on for a paper account, and the risk engine checks every idea it makes."""
     core_done = all(fields.get(k) for k in CORE_KEYS)
     out = []
     for key, label, phase in GATES:
@@ -184,9 +185,10 @@ def gates(fields: dict, lab: dict | None = None) -> list[dict]:
                 status, note = "not_passed", "The rules changed after the last Lab test. Test again. " + note
         elif phase == 5:
             status, note = "not_tested", "Not tested yet. Test it in the Strategy Lab."
+        elif key == "paper_trading":
+            status, note = "not_tested", "Happens on the Trading page: once the Lab verdict is Passed, switch it on for your paper account."
         else:
-            status = "not_available"
-            note = f"Arrives in Phase {phase}."
+            status, note = "not_tested", "Every trade idea it makes is checked by the risk engine before anything is placed."
         out.append({"key": key, "label": label, "phase": phase, "status": status, "note": note})
     return out
 

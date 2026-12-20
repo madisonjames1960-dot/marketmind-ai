@@ -223,7 +223,7 @@ export default function AcademyPage() {
 
       <p className="mt-4 flex gap-2 rounded-xl border border-line-soft bg-panel-2/60 p-3 text-xs leading-relaxed text-muted">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-        <span>The AI reads your library when you ask it something. It doesn&apos;t change or retrain the AI model. Strategies found here are <span className="text-text">research only and can&apos;t trade</span>. Test them in the <Link href="/app/strategy" className="text-accent hover:underline">Strategy Lab</Link>; paper trading with risk approval comes in Phase 7.</span>
+        <span>The AI reads your library when you ask it something. It doesn&apos;t change or retrain the AI model. Strategies found here are <span className="text-text">research only and can&apos;t trade</span>. Test them in the <Link href="/app/strategy" className="text-accent hover:underline">Strategy Lab</Link>. A test that passes can be switched on in Trading to suggest paper or demo trades.</span>
       </p>
 
       <div className="mt-6"><AddPanel status={status} onAdded={(s) => { setSources((all) => [s, ...(all ?? [])]); setTab("library"); }} /></div>

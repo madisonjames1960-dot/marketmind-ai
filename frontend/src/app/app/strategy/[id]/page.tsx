@@ -156,7 +156,7 @@ export default function StrategyPage() {
             </li>
           ))}
         </ul>
-        {phase5.every((g) => g.status === "passed") && <p className="mt-2 text-xs text-up">All lab checks passed. Paper trading arrives in Phase 7.</p>}
+        {phase5.every((g) => g.status === "passed") && <p className="mt-2 text-xs text-up">All lab checks passed. You can switch it on in Trading to suggest paper trades.</p>}
       </section>
 
       <FormView d={d} />

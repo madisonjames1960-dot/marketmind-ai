@@ -382,7 +382,7 @@ def test_full_flow_translate_confirm_test_and_checks_on_the_form(logged_in, net)
     assert form["can_trade"] is False and form["status"] == "research_only"
     g = {x["key"]: x for x in form["gates"]}
     assert g["backtest"]["status"] == res["gates"]["backtest"]["status"] and "Lab test on Euro / US Dollar, daily" in g["backtest"]["note"]
-    assert g["paper_trading"]["status"] == "not_available" and g["risk_approval"]["status"] == "not_available"
+    assert g["paper_trading"]["status"] == "not_tested" and g["risk_approval"]["status"] == "not_tested"  # Phase 7: done on the Trading page
     # changing the form makes the old result stale and blocks a new test until the rules are checked again
     assert logged_in.patch(f"/api/academy/strategies/{sid}", json={"fields": {"limitations": "Weak in ranges"}}).status_code == 200
     form = logged_in.get("/api/academy/strategies").json()[0]

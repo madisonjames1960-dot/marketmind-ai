@@ -10,7 +10,7 @@ export type Order = { id: string; symbol: string; side: string; type: string; qu
 export type Balance = { asset: string; free: number; locked: number; value: number | null; wallet: string };
 
 export type Account = {
-  id: string; provider: Provider; provider_name: string; label: string; environment: Env; access_mode: "read_only" | "paper";
+  id: string; provider: Provider; provider_name: string; label: string; environment: Env; access_mode: "read_only" | "paper" | "demo_trading" | "live_trading";
   status: "awaiting_credentials" | "awaiting_connector" | "connected" | "error" | "disabled";
   account_ref: string | null; currency: string | null; permissions: Record<string, boolean | null>; server: string | null;
   last_sync_at: string | null; last_error: string | null; warnings: string[]; stale: boolean; age_minutes: number | null;

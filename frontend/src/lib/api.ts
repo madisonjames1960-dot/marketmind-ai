@@ -53,6 +53,9 @@ export type Settings = {
   monthly_review_pct: number;
   max_positions: number;
   leverage_enabled: boolean;
+  emergency_stop: boolean;
+  live_max_risk_usd: number;
+  live_daily_loss_usd: number;
   modes: Record<string, Mode>;
 };
 

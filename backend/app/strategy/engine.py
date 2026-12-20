@@ -444,7 +444,7 @@ def verdict(g: dict, full: dict, mc: dict | None) -> dict:
                                         "Try more history, a shorter timeframe, or another market.")
     elif len(passed) == 4:
         code, text = "passed", ("Passed all four lab checks. That is a good sign, not a promise: "
-                                "the next step is paper trading with fake money (Phase 7).")
+                                "the next step is paper trading with fake money (switch it on in Trading).")
     elif g["backtest"]["status"] != "passed":
         code, text = "failed", "Failed: over the whole test it did not make enough money after costs."
     else:

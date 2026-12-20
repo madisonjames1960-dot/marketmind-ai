@@ -189,7 +189,7 @@ def test_full_report_has_all_sections_and_saves_scores(logged_in, monkeypatch):
                   "stop_area", "target_area", "expected_cost_pct", "risk_reward_after_costs", "data_timestamp", "confidence"):
             assert f in idea, f
         assert idea["score"] >= rep.OPPORTUNITY_THRESHOLD and idea["risk_reward_after_costs"] >= 1.5
-        assert "Phase 7" in idea["next_step"]
+        assert "risk engine" in idea["next_step"]
     assert any("Fundamental & macro" in x for x in p["limitations"])
     with engine.connect() as c:
         assert c.execute(text("select count(*) from market_scores")).scalar() == len(syms)

@@ -61,7 +61,7 @@ export default function StrategyLabPage() {
           <li><span className="text-text">4. Four checks.</span> {c ? <>At least {c.min_trades} trades and ${c.profit_factor.toFixed(2)} won per $1 lost; still in profit after costs; profit on the unseen last {c.oos_share_pct}%; profit in {c.wf_pass} of {c.wf_pieces} walk-forward pieces. Plus {c.mc_runs.toLocaleString()} random re-runs.</> : "Backtest, costs, unseen data and walk-forward."}</li>
         </ol>
         <p className="mt-3 flex gap-2 text-xs leading-relaxed text-faint"><Info className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-          Good results on past prices don&apos;t promise future profit. Strategies stay research only and can&apos;t trade. Paper trading and risk approval come in Phase 7. Every test is kept, so retries stay visible.</p>
+          Good results on past prices don&apos;t promise future profit. Only a test with the verdict Passed can be switched on (Trading page) to suggest trades, and every idea still passes the safety checks. Every test is kept, so retries stay visible.</p>
       </section>
 
       <div className="mt-8 flex gap-1 border-b border-line-soft" role="tablist">

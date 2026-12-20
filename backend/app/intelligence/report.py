@@ -161,7 +161,7 @@ def build_report(db: Session, kind: str, provider=None, now: datetime | None = N
                     "supporting_evidence": evidence, "conflicting_evidence": conflicts, "confidence": conf,
                     "regime": scoring.REGIME_LABELS.get(r["regime"].get("regime"), "unknown"),
                     "data_timestamp": r["data_time"], "can_trade_now": r["market"]["can_trade"],
-                    "next_step": "Research only. A strategy for it must pass the Strategy Lab, then paper trading and the risk engine (Phase 7), before any trade."})
+                    "next_step": "Research only. A strategy for it must pass the Strategy Lab, then paper trading and the risk engine, before any trade."})
 
     # ---- Markets to avoid
     avoid = []

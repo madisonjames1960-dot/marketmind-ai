@@ -13,9 +13,9 @@ export const NAV: NavItem[] = [
     blurb: "Every Sunday: 100-point scores for the whole market list, top three opportunities, markets to avoid, events and risks. Refreshed Monday and during the week. Works even for markets you have no account for." },
   { key: "analyst", label: "AI Analyst", href: "/app/analyst", icon: Bot, phase: 1, blurb: "Ask questions. The AI uses real tools to check facts." },
   { key: "connections", label: "Connections", href: "/app/connections", icon: Link2, phase: 6,
-    blurb: "Connect MetaTrader 5, Binance, Bybit and OKX, or use a paper account. Read-only first. Keys that can withdraw are refused." },
+    blurb: "Connect MetaTrader 5, Binance, Bybit and OKX, or use a paper account. Keys that can withdraw are refused." },
   { key: "trading", label: "Trading", href: "/app/trading", icon: CandlestickChart, phase: 7,
-    blurb: "Trade proposals, approvals and paper trading. Every order passes the independent risk engine and carries a stop-loss held at your broker." },
+    blurb: "Trade ideas, approvals, paper trading and your open trades. Every trade passes the safety checks first and has a stop-loss." },
   { key: "portfolio", label: "Portfolio", href: "/app/portfolio", icon: BriefcaseBusiness, phase: 6,
     blurb: "All accounts together or one by one: equity, positions, profit and loss, fees and currency exposure." },
   { key: "strategy", label: "Strategy Lab", href: "/app/strategy", icon: FlaskConical, phase: 5,
@@ -23,10 +23,10 @@ export const NAV: NavItem[] = [
   { key: "academy", label: "Academy", href: "/app/academy", icon: BookOpen, phase: 4,
     blurb: "Add YouTube links, PDFs, notes and data files. MarketMind writes study notes, pulls out strategies and makes your library searchable — never straight into trading." },
   { key: "risk", label: "Risk Centre", href: "/app/risk", icon: ShieldHalf, phase: 7,
-    blurb: "Loss limits, exposure, drawdown and the emergency stop. Runs without any AI, so it keeps working if the AI is down." },
+    blurb: "Loss limits, the emergency stop, the safety watcher and the real-money unlock. Plain code, no AI." },
   { key: "journal", label: "Journal", href: "/app/journal", icon: NotebookPen, phase: 7,
     blurb: "Every trade and every rejected idea, with the full reason. Records cannot be edited afterwards." },
   { key: "settings", label: "Settings", href: "/app/settings", icon: Settings, phase: 1, blurb: "Your profile, timezone, currency and AI answer style." },
 ];
 
-export const CURRENT_PHASE = 6;
+export const CURRENT_PHASE = 7;

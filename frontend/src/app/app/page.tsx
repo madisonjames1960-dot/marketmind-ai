@@ -33,6 +33,12 @@ const ACTIONS: Record<string, string> = {
   "connection_created": "Added a connection", "connection_key_checked": "Checked an account key", "connection_paused": "Paused a connection",
   "connection_resumed": "Resumed a connection", "connection_removed": "Removed a connection", "connector_token_replaced": "New MT5 connector code",
   "mt5_connector_first_contact": "MT5 connector linked", "paper_account_reset": "Reset the paper account", "ai_sync_accounts": "AI refreshed your accounts",
+  "trading.idea": "Made a trade idea", "trading.approved": "Approved a trade", "trading.rejected": "Rejected a trade idea",
+  "trading.close": "Closed a trade", "trading.emergency_on": "Emergency stop ON", "trading.emergency_off": "Emergency stop off",
+  "trading.account_on": "Switched trading on for an account", "trading.account_off": "Switched trading off for an account",
+  "trading.live_unlocked": "Unlocked real-money trading", "trading.live_unlock_refused": "Real-money unlock refused",
+  "trading.caps": "Changed real-money caps", "trading.strategy_on": "Switched a strategy on", "trading.strategy_off": "Switched a strategy off",
+  "ai.trade_idea": "AI suggested a trade idea",
 };
 
 // Names not in the list above still read as words ("some_new.event" -> "Some new event").
@@ -151,7 +157,7 @@ export default function Overview() {
                 <div key={String(k)} className="rounded-lg bg-panel-2 px-3 py-2"><dt className="text-xs text-faint">{k}</dt><dd className="num mt-0.5">{v}</dd></div>
               ))}
             </dl>
-            <p className="mt-3 text-xs text-faint">Leverage {d.risk.leverage_enabled ? "on" : "off"}. Enforced by the risk engine (Phase 7).</p>
+            <p className="mt-3 text-xs text-faint">Leverage {d.risk.leverage_enabled ? "on" : "off"}. Checked by the risk engine before every trade.</p>
           </Card>
 
           <Card title="Positions & orders" icon={Link2}>

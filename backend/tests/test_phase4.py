@@ -208,11 +208,11 @@ def test_strategy_form_marks_missing_parts_and_never_allows_trading():
     assert analyse.completeness(f) == 70.0
     g = {x["key"]: x for x in analyse.gates(f)}
     assert g["rules_complete"]["status"] == "not_passed" and "Position sizing" in g["rules_complete"]["note"]
-    assert all(x["status"] == ("not_tested" if x["phase"] == 5 else "not_available") for k, x in g.items() if k != "rules_complete")
+    assert all(x["status"] == "not_tested" for k, x in g.items() if k != "rules_complete")
     f2 = {**f, "position_sizing": "Risk 0.25% of the account"}
     assert analyse.gates(f2)[0]["status"] == "passed"
     assert analyse.gates(f2)[1]["status"] == "not_tested"  # passing the rules check never unlocks trading
-    assert analyse.gates(f2)[5]["status"] == "not_available"
+    assert analyse.gates(f2)[5]["status"] == "not_tested" and "Trading page" in analyse.gates(f2)[5]["note"]
 
 
 def test_ai_reply_parsing_is_strict():

@@ -10,6 +10,8 @@ import { CURRENT_PHASE, NAV } from "@/lib/nav";
 import { UserCtx } from "@/lib/user";
 
 
+const MODE_SHORT: Record<string, string> = { research: "Research mode", paper: "Paper trading", approval: "Approval mode", autonomous: "Autonomous" };
+
 function isActive(path: string, href: string) {
   return href === "/app" ? path === "/app" : path.startsWith(href);
 }
@@ -20,6 +22,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
+  const [mode, setMode] = useState<{ mode: string; stop: boolean } | null>(null);
 
   useEffect(() => {
     api<User>("/auth/me")
@@ -28,6 +31,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => setMoreOpen(false), [path]);
+  useEffect(() => {
+    if (!user) return;
+    api<{ operating_mode: string; emergency_stop: boolean }>("/settings")
+      .then((s) => setMode({ mode: s.operating_mode, stop: s.emergency_stop })).catch(() => setMode(null));
+  }, [user, path]);
 
   async function logout() {
     try { await api("/auth/logout", { method: "POST" }); } finally { router.replace("/login"); }
@@ -69,6 +77,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
+          {mode && (
+            <Link href={mode.stop ? "/app/trading" : "/app/settings"} className={`mx-3 mb-2 rounded-lg border px-3 py-2 text-xs ${mode.stop ? "border-down/40 bg-down/10 text-down" : "border-line-soft text-muted hover:text-text"}`}>
+              {mode.stop ? "Emergency stop is ON" : `Mode: ${MODE_SHORT[mode.mode] ?? mode.mode}`}
+            </Link>
+          )}
           <div className="border-t border-line-soft p-3">
             <div className="flex items-center gap-3 rounded-lg px-2 py-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-accent-soft text-sm font-medium text-accent">{user.full_name[0]?.toUpperCase()}</div>
@@ -84,7 +97,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Mobile top bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-soft bg-ink/90 px-4 backdrop-blur lg:hidden">
           <Link href="/app"><Logo size={24} /></Link>
-          <div className="flex items-center gap-1"><span className="rounded-full border border-up/30 bg-up/10 px-2.5 py-1 text-[11px] text-up">Research mode</span><Bell /></div>
+          <div className="flex items-center gap-1">{mode && (mode.stop
+            ? <Link href="/app/trading" className="rounded-full border border-down/40 bg-down/15 px-2.5 py-1 text-[11px] font-medium text-down">Emergency stop</Link>
+            : <Link href="/app/settings" className="rounded-full border border-up/30 bg-up/10 px-2.5 py-1 text-[11px] text-up">{MODE_SHORT[mode.mode] ?? mode.mode}</Link>)}<Bell /></div>
         </header>
 
         <main className="min-w-0 pb-24 lg:pb-0">{children}</main>
