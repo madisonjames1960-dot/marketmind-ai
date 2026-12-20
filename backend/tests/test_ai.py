@@ -137,6 +137,7 @@ def test_chat_stream_sends_words_as_they_come_then_the_saved_answer(logged_in):
     def handler(req):
         body = json.loads(req.content)
         assert body["stream"] is True
+        assert body["model"] == "gemini-3.5-flash-lite"  # a lesson goes to the quicker model first
         sse = "".join(f"data: {json.dumps({'choices': [{'delta': {'content': p}}]})}\n\n" for p in ["A pip ", "is a tiny ", "price step."])
         return httpx.Response(200, text=sse + "data: [DONE]\n\n")
 

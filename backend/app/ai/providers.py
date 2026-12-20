@@ -258,7 +258,9 @@ class GeminiProvider(OpenAIProvider):
     def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
         super().__init__(api_key, model, min(timeout, self.CALL_TIMEOUT), transport)
 
-    STREAM_START_TIMEOUT = 15.0  # a streamed answer that hasn't started in this time counts as busy (a healthy one starts in seconds)
+    STREAM_START_TIMEOUT = 25.0  # a streamed answer that hasn't started in this time counts as busy
+    FAST_MODELS = ("gemini-3.5-flash-lite",)  # tried first when fast_first is set (simple lessons don't need the bigger model)
+    fast_first = False
 
     def _available(self, client: httpx.Client) -> list[str] | None:
         """The chat models this key can use, asked once per warm server (None if Google wouldn't say)."""
@@ -279,6 +281,8 @@ class GeminiProvider(OpenAIProvider):
     def _order(self, client: httpx.Client | None = None) -> list[str]:
         now = monotonic()
         models = [self.model] + [m for m in self.FALLBACK_MODELS if m != self.model]
+        if self.fast_first:
+            models = list(self.FAST_MODELS) + [m for m in models if m not in self.FAST_MODELS]
         names = self._available(client) if client is not None else None
         if names:
             # skip models Google no longer offers, and add any newer plain "flash" chat models it does offer

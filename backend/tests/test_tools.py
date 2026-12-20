@@ -422,3 +422,17 @@ def test_a_model_that_refuses_the_conversation_hands_it_to_the_next_one():
 
     r = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler)).run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
     assert r.text == "ok from gemini-2.5-flash" and tried == ["gemini-3.8-flash"] * 3 + ["gemini-2.5-flash"]
+
+
+def test_fast_first_tries_the_lite_model_before_the_others():
+    from app.ai.providers import GeminiProvider
+    tried = []
+
+    def handler(req):
+        tried.append(json.loads(req.content)["model"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    p.fast_first = True
+    p.run("sys", [{"role": "user", "content": "what is a pip"}], [], lambda n, a: {})
+    assert tried == ["gemini-3.5-flash-lite"]
