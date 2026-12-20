@@ -112,8 +112,12 @@ export default function RiskPage() {
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [caps, setCaps] = useState({ risk: "", day: "", pw: "" });
   const [capBusy, setCapBusy] = useState(false);
+  const [prot, setProt] = useState({ dd: "", streak: "", pause: "", open: "", pw: "" });
+  const [protBusy, setProtBusy] = useState(false);
   const load = useCallback(() => api<Overview>("/trading/overview").then((o) => {
     setOv(o); setCaps((c) => ({ ...c, risk: String(o.limits.live_max_risk_usd), day: String(o.limits.live_daily_loss_usd) }));
+    setProt((p) => ({ ...p, dd: String(o.limits.max_drawdown_pct), streak: String(o.limits.max_losing_streak),
+      pause: String(o.limits.losing_streak_pause_hours), open: String(o.limits.max_open_risk_pct) }));
   }).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
   const done = useCallback((text: string, ok: boolean) => { setToast({ text, ok }); load(); }, [load]);
@@ -127,10 +131,22 @@ export default function RiskPage() {
     setCapBusy(false);
   }
 
+  async function saveProt(e: React.FormEvent) {
+    e.preventDefault(); setProtBusy(true);
+    try {
+      await api("/trading/protections", { method: "PATCH", body: { max_drawdown_pct: Number(prot.dd), max_losing_streak: Number(prot.streak),
+        losing_streak_pause_hours: Number(prot.pause), max_open_risk_pct: Number(prot.open), password: prot.pw || null } });
+      setProt((p) => ({ ...p, pw: "" })); done("Safety limits saved.", true);
+    } catch (e2) { setToast({ text: (e2 as Error).message, ok: false }); }
+    setProtBusy(false);
+  }
+
   if (err) return <p className="px-6 py-10 text-sm text-down">{err}</p>;
   if (!ov) return <p className="flex items-center gap-2 px-6 py-10 text-sm text-faint"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>;
   const l = ov.limits;
   const raising = Number(caps.risk) > l.live_max_risk_usd || Number(caps.day) > l.live_daily_loss_usd;
+  const loosening = Number(prot.dd) > l.max_drawdown_pct || Number(prot.streak) > l.max_losing_streak
+    || Number(prot.pause) < l.losing_streak_pause_hours || Number(prot.open) > l.max_open_risk_pct;
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-6 lg:py-8">
@@ -167,6 +183,24 @@ export default function RiskPage() {
           ))}
         </dl>
         <p className="mt-3 text-xs text-faint">Also checked every time: a stop-loss on the right side, a target at least 1.5× the risk after costs, a fresh price, an open market, no big news in the next hour, one trade per market, no repeats.</p>
+      </Box>
+
+      <Box title="Extra safety limits" icon={ShieldCheck}>
+        <form onSubmit={saveProt} className="grid gap-3 sm:grid-cols-2">
+          <label><span className="mb-1 block text-sm">Stop new trades when the account is this far below its peak (%)</span>
+            <input inputMode="decimal" value={prot.dd} onChange={(e) => setProt({ ...prot, dd: e.target.value })} className={`num ${inputCls}`} /></label>
+          <label><span className="mb-1 block text-sm">All open trades together may risk at most (% of the account)</span>
+            <input inputMode="decimal" value={prot.open} onChange={(e) => setProt({ ...prot, open: e.target.value })} className={`num ${inputCls}`} /></label>
+          <label><span className="mb-1 block text-sm">Pause after this many losses in a row</span>
+            <input inputMode="numeric" value={prot.streak} onChange={(e) => setProt({ ...prot, streak: e.target.value })} className={`num ${inputCls}`} /></label>
+          <label><span className="mb-1 block text-sm">Pause for (hours)</span>
+            <input inputMode="numeric" value={prot.pause} onChange={(e) => setProt({ ...prot, pause: e.target.value })} className={`num ${inputCls}`} /></label>
+          {loosening && <label className="sm:col-span-2"><span className="mb-1 block text-sm">Password (to loosen a limit)</span><input type="password" value={prot.pw} onChange={(e) => setProt({ ...prot, pw: e.target.value })} className={inputCls} /></label>}
+          <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+            <button disabled={protBusy} className="rounded-xl border border-line bg-panel-2 px-4 py-2.5 text-sm hover:border-accent disabled:opacity-50">Save limits</button>
+            <p className="text-xs text-faint">Checked per account before every trade, for every idea (yours, the AI&apos;s, a strategy&apos;s or Market Mind&apos;s). The peak is the highest balance in the last 90 days. Making a limit stricter needs no password.</p>
+          </div>
+        </form>
       </Box>
 
       <Box title="Real-money caps (in US dollars)" icon={Lock}>

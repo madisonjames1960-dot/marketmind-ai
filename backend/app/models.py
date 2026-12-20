@@ -73,6 +73,11 @@ class UserSettings(Base):
     emergency_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     live_max_risk_usd: Mapped[float] = mapped_column(Float, nullable=False, default=2.0, server_default="2")
     live_daily_loss_usd: Mapped[float] = mapped_column(Float, nullable=False, default=5.0, server_default="5")
+    # Market Mind (Dec 20): three more limits the risk engine checks before every new trade.
+    max_drawdown_pct: Mapped[float] = mapped_column(Float, nullable=False, default=5.0, server_default="5")
+    max_losing_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
+    losing_streak_pause_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=24, server_default="24")
+    max_open_risk_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.5, server_default="0.5")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="settings")
@@ -567,8 +572,9 @@ class TradeProposal(Base):
     risk_amount: Mapped[float | None] = mapped_column(Float)  # in the account currency
     quantity: Mapped[float | None] = mapped_column(Float)  # units; MT5 lots are worked out on the PC
     currency: Mapped[str] = mapped_column(String(10), nullable=False, default="USD")
-    source: Mapped[str] = mapped_column(String(10), nullable=False)  # you | ai | strategy
+    source: Mapped[str] = mapped_column(String(10), nullable=False)  # you | ai | strategy | mind
     activation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_activations.id", ondelete="SET NULL"))
+    mind_activation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("mind_activations.id", ondelete="SET NULL"))
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="blocked")
     risk_check: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -580,7 +586,7 @@ class TradeProposal(Base):
 
     __table_args__ = (
         CheckConstraint("side IN ('buy','sell')", name="ck_proposal_side"),
-        CheckConstraint("source IN ('you','ai','strategy')", name="ck_proposal_source"),
+        CheckConstraint("source IN ('you','ai','strategy','mind')", name="ck_proposal_source"),
         CheckConstraint("status IN ('blocked','waiting','approved','placed','failed','rejected','expired')", name="ck_proposal_status"),
         CheckConstraint("decided_by IS NULL OR decided_by IN ('you','autonomous','risk_engine','expired','emergency_stop')",
                         name="ck_proposal_decider"),
@@ -696,3 +702,95 @@ class StrategyActivation(Base):
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_activations_user", "user_id", "active"),)
+
+
+# ---------------------------------------------------------------- Market Mind (adaptive multi-strategy engine)
+
+class MindStrategy(Base):
+    """A strategy the user added to Market Mind's library from a Strategy Lab test (the ten built-in ones live in code)."""
+
+    __tablename__ = "mind_strategies"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    rules: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    source_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("backtest_runs.id", ondelete="SET NULL"))
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (Index("ix_mind_strategies_user", "user_id"),)
+
+
+class MindRun(Base):
+    """One evidence study for one market and timeframe = one version of Market Mind's choice table.
+    Kept forever (no delete), so older versions can be compared with newer ones."""
+
+    __tablename__ = "mind_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(40), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    settings: Mapped[dict] = mapped_column(JSONB, nullable=False)  # money, risk, costs, library copy
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="queued")
+    step: Mapped[str | None] = mapped_column(String(120))
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(String(600))
+    meta: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    results: Mapped[dict | None] = mapped_column(JSONB)
+    verdict: Mapped[str | None] = mapped_column(String(20))
+    live_allowed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_mind_runs_user_market", "user_id", "symbol", "timeframe", "created_at"),
+        CheckConstraint("status IN ('queued','loading','testing','done','failed')", name="ck_mind_run_status"),
+        CheckConstraint("live_allowed = false OR verdict = 'proven'", name="ck_mind_run_live_only_proven"),
+    )
+
+
+class MindActivation(Base):
+    """Market Mind watching one market and timeframe for one account. It records a decision every candle;
+    it only suggests trades when the newest study for that market is proven, and every idea passes the risk engine."""
+
+    __tablename__ = "mind_activations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(40), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_candle: Mapped[str | None] = mapped_column(String(40))
+    last_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_mind_activations_user", "user_id", "active"),)
+
+
+class MindDecision(Base):
+    """What Market Mind decided on one candle, and why. Can't be edited or deleted (database trigger)."""
+
+    __tablename__ = "mind_decisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    activation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    symbol: Mapped[str] = mapped_column(String(40), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    candle: Mapped[str | None] = mapped_column(String(40))
+    regime: Mapped[str | None] = mapped_column(String(30))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)  # idea | no_trade | no_signal | holding | closed | blocked
+    config_key: Mapped[str | None] = mapped_column(String(80))
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+    __table_args__ = (Index("ix_mind_decisions_user_time", "user_id", "at"), Index("ix_mind_decisions_activation", "activation_id", "at"))

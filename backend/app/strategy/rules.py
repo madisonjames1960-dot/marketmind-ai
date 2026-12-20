@@ -46,6 +46,15 @@ OPERANDS: dict[str, tuple[dict, str]] = {
     "lowest": ({"period": (2, 400, 20), "of": None}, "lowest"),
     "stoch_k": ({"period": (2, 100, 14), "smooth": (1, 20, 3)}, "Stochastic %K"),
     "stoch_d": ({"period": (2, 100, 14), "smooth": (1, 20, 3)}, "Stochastic %D"),
+    "plus_di": ({"period": (2, 100, 14)}, "+DI (buying pressure)"),
+    "minus_di": ({"period": (2, 100, 14)}, "-DI (selling pressure)"),
+    "bb_width": ({"period": (2, 200, 20), "mult": (0.5, 5.0, 2.0)}, "Bollinger Band width (%)"),
+    "atr_pct": ({"period": (2, 100, 14)}, "ATR as % of price"),
+    "roc": ({"period": (1, 400, 10)}, "% change over the last candles"),
+    "range_pos": ({"period": (2, 400, 20)}, "position in the recent range (0 = low, 100 = high)"),
+    "zscore": ({"period": (2, 200, 20)}, "distance from the average in standard deviations"),
+    "atr_rank": ({"period": (2, 100, 14), "lookback": (20, 500, 100)}, "volatility rank (0-100)"),
+    "bbw_rank": ({"period": (2, 200, 20), "lookback": (20, 500, 120)}, "squeeze rank (0-100, low = tight)"),
     "hour": ({}, "hour of the day (UTC)"),
     "weekday": ({}, "day of the week (0 = Monday)"),
 }
@@ -197,6 +206,8 @@ def warmup(rules: dict) -> int:
         for o in (cond["left"], cond["right"]):
             if "ind" in o:
                 vals = [v for k, v in o.items() if k in ("period", "slow", "fast") and isinstance(v, int)]
+                if "lookback" in o:
+                    vals = [max(vals or [1]) + o["lookback"]]
                 extra = o.get("signal", 0) if o["ind"].startswith("macd") else 0
                 mult = 2 if o["ind"] == "adx" else 1
                 need = max(need, (max(vals) if vals else 1) * mult + extra + o.get("shift", 0) + 2)
@@ -234,6 +245,16 @@ def _o(o: dict) -> str:
         s = f"the {label} ({o['fast']}, {o['slow']}, {o['signal']})"
     elif ind.startswith("bb_"):
         s = f"the {label} ({o['period']}, {o['mult']:g})"
+    elif ind in ("plus_di", "minus_di", "atr_pct", "zscore"):
+        s = f"{label} ({o['period']})"
+    elif ind == "roc":
+        s = f"the % change over the last {o['period']} candles"
+    elif ind == "range_pos":
+        s = f"the position in the last {o['period']} candles' range (0 = low, 100 = high)"
+    elif ind == "bb_width":
+        s = f"the {label} ({o['period']}, {o['mult']:g})"
+    elif ind in ("atr_rank", "bbw_rank"):
+        s = f"the {label} ({o['period']}, over {o['lookback']} candles)"
     elif ind.startswith("stoch"):
         s = f"{label} ({o['period']}, {o['smooth']})"
     else:
@@ -317,10 +338,10 @@ def _scaled(v: float, f: float, integer: bool) -> float:
     return max(2, int(round(v * f))) if integer else round(v * f, 4)
 
 
-def variants(rules: dict) -> list[tuple[dict, dict]]:
+def variants(rules: dict, limit: int = 2) -> list[tuple[dict, dict]]:
     """Up to 9 versions of the rules: each tuned setting at 75%, 100% and 125%.
     Returns (rules, {setting: value}) with the original first."""
-    params = tunable(rules)
+    params = tunable(rules, limit)
     combos: list[dict] = [{}]
     for name, val in params:
         integer = name == "period"

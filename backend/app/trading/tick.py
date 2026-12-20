@@ -7,7 +7,7 @@ Vercel schedule fires. Each round is short and safe to repeat:
 2. open paper trades are checked against 5-minute candles (crypto every 5 min, others every 15 min to stay
    inside the free data limit);
 3. open exchange trades: is the stop-loss still at the exchange, did it fill, was the target reached;
-4. switched-on strategies are checked when a new candle has closed;
+4. switched-on strategies, and markets Market Mind is watching, are checked when a new candle has closed;
 5. the safety watcher: if the MT5 connector stops checking in while real money is switched on, the user is told.
 Plain code only. The AI is never involved."""
 from __future__ import annotations
@@ -20,7 +20,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.market.universe import UNIVERSE_BY_SYMBOL
-from app.models import ConnectedAccount, MarketCache, Notification, StrategyActivation, TradePosition, TradeProposal, User
+from app.models import (ConnectedAccount, MarketCache, MindActivation, Notification, StrategyActivation, TradePosition,
+                        TradeProposal, User)
 from app.trading import journal, markets, signals
 from app.trading import service as T
 
@@ -64,7 +65,7 @@ def run(db: Session, user_id: uuid.UUID | None = None, seconds: float = 45.0, no
     """One round. With user_id: only that user's trades (used by the MT5 connector and the Trading page)."""
     now = now or utcnow()
     started = _time.monotonic()
-    out = {"expired": 0, "checked": 0, "closed": 0, "strategies": 0, "skipped": []}
+    out = {"expired": 0, "checked": 0, "closed": 0, "strategies": 0, "mind": 0, "skipped": []}
 
     def time_left() -> bool:
         return _time.monotonic() - started < seconds
@@ -115,6 +116,21 @@ def run(db: Session, user_id: uuid.UUID | None = None, seconds: float = 45.0, no
         except Exception as e:
             db.rollback()
             out["skipped"].append(f"strategy {a.strategy_name[:30]}: {type(e).__name__}")
+
+    # 4b. Market Mind
+    from app.mind import live as mind_live
+    for a in list(db.scalars(scope(select(MindActivation).where(MindActivation.active.is_(True)), MindActivation.user_id))):
+        if not time_left():
+            out["skipped"].append("time")
+            break
+        try:
+            r = mind_live.scan(db, a, now)
+            if r not in ("not due",):
+                out["mind"] += 1
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            out["skipped"].append(f"market mind {a.symbol}: {type(e).__name__}")
 
     # 5. watcher
     users = {user_id} if user_id else set(db.scalars(select(ConnectedAccount.user_id).where(ConnectedAccount.access_mode == "live_trading")))

@@ -66,6 +66,14 @@ class RiskInput:
     events_soon: list[str] = field(default_factory=list)
     watcher_online: bool = False
     watcher_needed: bool = False
+    # added with Market Mind (Dec 20): limits that can only make trading safer
+    max_drawdown_pct: float = 100.0   # stop new trades when the account is this far below its peak
+    peak_equity: float | None = None  # highest equity seen for this account (None = current equity)
+    max_losing_streak: int = 0        # 0 = off; after this many losses in a row, pause new trades
+    losing_streak: int = 0            # losses in a row (MarketMind's own closed trades on this account)
+    streak_pause_left_hours: float = 0.0  # > 0 while the pause after a losing streak is running
+    max_open_risk_pct: float | None = None  # all open trades' risk together; None = risk limit × max positions
+    open_risk_money: float = 0.0      # money at risk in MarketMind's open trades on this account
 
 
 def _fmt(v: float) -> str:
@@ -160,6 +168,19 @@ def check(i: RiskInput) -> dict:
     add("weekly_loss", f"Weekly loss limit ({i.weekly_loss_limit_pct}%) not reached", week_room > 0,
         f"{_fmt(max(week_room, 0))} {i.currency} left this week." if week_room > 0 else "This week's loss limit is reached.")
 
+    # 8b. Drawdown from the account's peak, and a pause after a losing streak
+    peak = max(i.peak_equity or 0.0, eq)
+    dd = (peak - eq) / peak * 100 if peak > 0 else 0.0
+    add("drawdown", f"Drop from the account's peak is under {i.max_drawdown_pct:g}%", dd < i.max_drawdown_pct,
+        f"{dd:.2f}% below the peak." if dd < i.max_drawdown_pct else
+        f"The account is {dd:.2f}% below its peak, past your {i.max_drawdown_pct:g}% limit. New trades stop until it recovers "
+        "or you change the limit in the Risk Centre.")
+    if i.max_losing_streak:
+        paused = i.losing_streak >= i.max_losing_streak and i.streak_pause_left_hours > 0
+        add("losing_streak", f"Not paused after {i.max_losing_streak} losses in a row", not paused,
+            f"{i.losing_streak} loss{'es' if i.losing_streak != 1 else ''} in a row." if not paused else
+            f"{i.losing_streak} losses in a row, so new trades are paused for another {i.streak_pause_left_hours:.1f} hours.")
+
     # 9. Size: risk %, then every cap can only make it smaller
     risk_pct = min(i.risk_pct, i.max_risk_pct)
     risk_money = eq * risk_pct / 100
@@ -187,6 +208,15 @@ def check(i: RiskInput) -> dict:
         if real_ok and risk_money > real_room:
             risk_money = real_room
             notes.append("Risk lowered to what's left of today's real-money cap.")
+
+    open_cap_pct = i.max_open_risk_pct if i.max_open_risk_pct is not None else i.max_risk_pct * i.max_positions
+    open_room = eq * open_cap_pct / 100 - i.open_risk_money
+    add("open_risk", f"All open trades together risk at most {open_cap_pct:g}%", open_room > 0,
+        f"{_fmt(max(open_room, 0))} {i.currency} of room left." if open_room > 0 else
+        f"Open trades already risk {_fmt(i.open_risk_money)} {i.currency}, your {open_cap_pct:g}% limit for all open trades together.")
+    if open_room > 0 and risk_money > open_room:
+        risk_money = open_room
+        notes.append(f"Risk lowered to what's left of your {open_cap_pct:g}% limit for all open trades together.")
 
     units = None
     notional = None

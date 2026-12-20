@@ -34,7 +34,7 @@ _ROUTES: list[tuple[str, list[str]]] = [
     ("meme_coin", ["meme", "memecoin", "pump.fun", "honeypot", "rug", "rugpull", "pepe", "bonk", "wif", "doge", "shib", "token launch"]),
     ("execution", ["place order", "execute", "buy now", "sell now", "open a trade", "close my", "enter trade", "submit order"]),
     ("risk", ["risk", "position size", "lot size", "drawdown", "stop loss", "stop-loss", "exposure", "leverage", "margin", "loss limit"]),
-    ("quant", ["backtest", "back-test", "strategy", "win rate", "sharpe", "walk-forward", "overfit", "expectancy", "profit factor"]),
+    ("quant", ["market mind", "market type", "regime", "backtest", "back-test", "strategy", "win rate", "sharpe", "walk-forward", "overfit", "expectancy", "profit factor"]),
     ("social", ["twitter", " x ", "on x", "reddit", "telegram", "sentiment", "trending", "influencer", "hype"]),
     ("news", ["news", "headline", "announcement", "report today", "cpi", "nfp", "fomc", "calendar", "earnings date"]),
     ("crypto", ["bitcoin", "btc", "ethereum", "eth", "crypto", "solana", "sol", "altcoin", "binance", "funding rate", "open interest", "xrp"]),

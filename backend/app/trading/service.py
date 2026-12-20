@@ -31,7 +31,7 @@ from app.strategy import costs as C
 from app.trading import journal, markets, prices
 from app.trading.risk import NEWS_BLOCK_MINUTES, RiskInput, check
 
-PROPOSAL_LIFETIME = {"you": timedelta(minutes=10), "ai": timedelta(hours=2), "strategy": timedelta(hours=2)}
+PROPOSAL_LIFETIME = {"you": timedelta(minutes=10), "ai": timedelta(hours=2), "strategy": timedelta(hours=2), "mind": timedelta(hours=2)}
 WATCHER_WINDOW = timedelta(minutes=3)
 CHECK_EVERY = {"crypto": timedelta(minutes=5), "other": timedelta(minutes=15)}
 MT5_PICKUP_LIMIT = timedelta(minutes=10)
@@ -193,6 +193,34 @@ def real_day_pl_usd(db: Session, user_id: uuid.UUID, day_start: datetime) -> flo
     return total
 
 
+def peak_equity(db: Session, acct: ConnectedAccount, now: datetime) -> float | None:
+    """Highest equity saved for this account in the last 90 days (portfolio snapshots)."""
+    from app.models import PortfolioSnapshot
+    return db.scalar(select(func.max(PortfolioSnapshot.equity)).where(
+        PortfolioSnapshot.account_id == acct.id, PortfolioSnapshot.taken_at >= now - timedelta(days=90)))
+
+
+def losing_streak(db: Session, acct: ConnectedAccount, st: UserSettings, now: datetime) -> tuple[int, float]:
+    """(losses in a row among MarketMind's latest closed trades on this account, hours left of the pause)."""
+    rows = db.execute(select(TradePosition.pnl, TradePosition.closed_at).where(
+        TradePosition.account_id == acct.id, TradePosition.status == "closed").order_by(
+        TradePosition.closed_at.desc()).limit(max(1, st.max_losing_streak))).all()
+    n = 0
+    for pnl, _ in rows:
+        if pnl is not None and pnl < 0:
+            n += 1
+        else:
+            break
+    left = 0.0
+    if n >= st.max_losing_streak and rows and rows[0][1]:
+        left = max(0.0, (rows[0][1] + timedelta(hours=st.losing_streak_pause_hours) - now).total_seconds() / 3600)
+    return n, left
+
+
+def open_risk(db: Session, acct: ConnectedAccount) -> float:
+    return sum(p.risk_amount or 0.0 for p in open_positions(db, acct.id))
+
+
 # ------------------------------------------------------------------ the safety check
 
 def _key(*parts) -> str:
@@ -238,6 +266,7 @@ def evaluate(db: Session, user: User, acct: ConnectedAccount, symbol: str, side:
     evs, ev_problem = events_soon(db, m, now)
     watcher = watcher_status(db, user.id, now)
     sizing = "lots" if acct.provider == "mt5" else "units"
+    streak = losing_streak(db, acct, st, now)
     min_units = ms["value"] if ms["kind"] == "units" else 0.0
     min_money = ms["value"] if ms["kind"] == "money" else 0.0
     if acct.provider in markets.CRYPTO_EXCHANGES:
@@ -260,6 +289,9 @@ def evaluate(db: Session, user: User, acct: ConnectedAccount, symbol: str, side:
         real_day_pl_usd=real_day_pl_usd(db, user.id, day_start), open_positions=len(open_pos),
         same_market_open=any(p.symbol == symbol for p in open_pos), duplicate_waiting=dup > 0, events_soon=evs,
         watcher_online=watcher["online"], watcher_needed=money == "real" or (automatic and money == "demo"),
+        max_drawdown_pct=st.max_drawdown_pct, peak_equity=peak_equity(db, acct, now), max_losing_streak=st.max_losing_streak,
+        losing_streak=streak[0], streak_pause_left_hours=streak[1], max_open_risk_pct=st.max_open_risk_pct,
+        open_risk_money=open_risk(db, acct),
     )
     result = check(inp)
     if ev_problem:
@@ -289,7 +321,8 @@ def proposal_view(p: TradeProposal, acct: ConnectedAccount | None = None) -> dic
 
 def create_proposal(db: Session, user: User, *, account_id, symbol: str, side: str, stop_loss: float, take_profit: float,
                     source: str, reason: str = "", risk_pct: float | None = None, activation_id: uuid.UUID | None = None,
-                    idempotency: str | None = None, now: datetime | None = None) -> TradeProposal:
+                    mind_activation_id: uuid.UUID | None = None, idempotency: str | None = None,
+                    now: datetime | None = None) -> TradeProposal:
     """Saves an idea with its safety check. Status 'waiting' (passed, needs approval) or 'blocked'."""
     now = now or utcnow()
     if source not in PROPOSAL_LIFETIME:
@@ -303,7 +336,7 @@ def create_proposal(db: Session, user: User, *, account_id, symbol: str, side: s
         TradeProposal.user_id == user.id, TradeProposal.status == "waiting", TradeProposal.expires_at > now)) or 0
     if waiting >= MAX_WAITING:
         raise TradingError(f"{waiting} ideas are already waiting. Approve or reject some first.", 429)
-    result, q = evaluate(db, user, acct, symbol, side, stop_loss, take_profit, risk_pct, automatic=source == "strategy", now=now)
+    result, q = evaluate(db, user, acct, symbol, side, stop_loss, take_profit, risk_pct, automatic=source in ("strategy", "mind"), now=now)
     price = q.get("price")
     shape_ok = bool(price) and ((side == "buy" and stop_loss < price < take_profit) or (side == "sell" and take_profit < price < stop_loss))
     entry_for_row = float(price) if shape_ok else None  # the row must keep stop and target on the right sides
@@ -313,12 +346,12 @@ def create_proposal(db: Session, user: User, *, account_id, symbol: str, side: s
                       stop_loss=float(stop_loss), take_profit=float(take_profit),
                       risk_pct=float(risk_pct if risk_pct is not None else settings_of(db, user).risk_per_trade_pct),
                       risk_amount=result["size"]["risk_amount"], quantity=result["size"]["units"], currency=result["size"]["currency"],
-                      source=source, activation_id=activation_id, reason=(reason or "")[:2000], status=status, risk_check=result,
+                      source=source, activation_id=activation_id, mind_activation_id=mind_activation_id, reason=(reason or "")[:2000], status=status, risk_check=result,
                       idempotency_key=key, created_at=now, expires_at=now + PROPOSAL_LIFETIME[source],
                       decided_at=now if status == "blocked" else None, decided_by="risk_engine" if status == "blocked" else None)
     db.add(p)
     db.flush()
-    who = {"you": "You", "ai": "The AI Analyst", "strategy": "A strategy"}[source]
+    who = {"you": "You", "ai": "The AI Analyst", "strategy": "A strategy", "mind": "Market Mind"}[source]
     m = UNIVERSE_BY_SYMBOL[symbol]
     journal.write(db, user.id, "idea", f"{who} suggested: {side.upper()} {m['name']} on {acct.label}, stop {stop_loss:g}, "
                   f"target {take_profit:g}." + (f" Reason: {reason[:300]}" if reason else ""),
@@ -365,8 +398,8 @@ def approve(db: Session, user: User, p: TradeProposal, by: str = "you", now: dat
     if by == "autonomous":
         if money == "real":
             raise TradingError("Real-money trades always need your tap.", 403)
-        if st.operating_mode != "autonomous" or p.source != "strategy":
-            raise TradingError("Only a strategy in Fully Autonomous mode may approve its own idea.", 403)
+        if st.operating_mode != "autonomous" or p.source not in ("strategy", "mind"):
+            raise TradingError("Only a strategy or Market Mind in Fully Autonomous mode may approve its own idea.", 403)
     elif by != "you":
         raise TradingError("Not allowed.", 403)
     result, q = evaluate(db, user, acct, p.symbol, p.side, p.stop_loss, p.take_profit, p.risk_pct,

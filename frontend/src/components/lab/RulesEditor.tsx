@@ -9,8 +9,11 @@ const IND: Record<string, string> = {
   rsi: "RSI", atr: "ATR", adx: "ADX", macd: "MACD line", macd_signal: "MACD signal", macd_hist: "MACD histogram",
   bb_upper: "Upper Bollinger Band", bb_middle: "Middle Bollinger Band", bb_lower: "Lower Bollinger Band",
   highest: "Highest", lowest: "Lowest", stoch_k: "Stochastic %K", stoch_d: "Stochastic %D", hour: "Hour (UTC)", weekday: "Weekday (0 = Mon)",
+  plus_di: "+DI (buying pressure)", minus_di: "−DI (selling pressure)", bb_width: "Bollinger Band width (%)", atr_pct: "ATR as % of price",
+  roc: "% change", range_pos: "Position in range (0–100)", zscore: "Distance from average (std devs)", atr_rank: "Volatility rank (0–100)",
+  bbw_rank: "Squeeze rank (0–100)",
 };
-const SETTING: Record<string, string> = { period: "length", fast: "fast", slow: "slow", signal: "signal", mult: "× width", smooth: "smoothing", shift: "candles ago" };
+const SETTING: Record<string, string> = { period: "length", fast: "fast", slow: "slow", signal: "signal", mult: "× width", smooth: "smoothing", lookback: "compared with", shift: "candles ago" };
 const OPS: [string, string][] = [["gt", "is above"], ["lt", "is below"], ["gte", "is at or above"], ["lte", "is at or below"], ["crosses_above", "crosses above"], ["crosses_below", "crosses below"]];
 const STOPS: Record<string, string[]> = { atr: ["period", "mult"], percent: ["value"], pips: ["value"], swing: ["lookback"] };
 const TARGETS: Record<string, string[]> = { r_multiple: ["value"], atr: ["period", "mult"], percent: ["value"], pips: ["value"], none: [] };
@@ -31,7 +34,7 @@ function Num({ value, onChange, label, step = "any" }: { value: number | undefin
 
 function OperandEdit({ o, set }: { o: Operand; set: (o: Operand) => void }) {
   if (o.ind === undefined) return <Num label="number" value={o.value} onChange={(v) => set({ ...o, value: v })} />;
-  const keys = (["period", "fast", "slow", "signal", "mult", "smooth"] as const).filter((k) => o[k] !== undefined);
+  const keys = (["period", "fast", "slow", "signal", "mult", "smooth", "lookback"] as const).filter((k) => o[k] !== undefined);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <span className="text-sm">{IND[o.ind] ?? o.ind}{o.of && o.of !== "close" ? ` of ${o.of}` : ""}</span>

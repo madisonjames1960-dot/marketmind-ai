@@ -24,7 +24,7 @@ export type LabStrategyRow = {
   latest: null | { run_id: string; gates: Record<LabGateKey, LabGate>; market: string; timeframe: string; date: string; stale: boolean; verdict: Verdict };
 };
 
-export type Operand = { ind?: string; value?: number; period?: number; of?: string; shift?: number; fast?: number; slow?: number; signal?: number; mult?: number; smooth?: number };
+export type Operand = { ind?: string; value?: number; period?: number; of?: string; shift?: number; fast?: number; slow?: number; signal?: number; mult?: number; smooth?: number; lookback?: number };
 export type Condition = { left: Operand; op: string; right: Operand };
 export type Group = { all: Condition[]; any: Condition[] } | null;
 export type Part = { type: string; period?: number; mult?: number; value?: number; lookback?: number } | null;

@@ -31,6 +31,10 @@ NAME and settings:
 - "bb_upper" | "bb_middle" | "bb_lower": {"period": int, "mult": number}
 - "highest" | "lowest": {"period": int, "of": "high"|"low"|"close"}  (use "shift": 1 for "the previous N candles", e.g. a breakout)
 - "stoch_k" | "stoch_d": {"period": int, "smooth": int}
+- "plus_di" | "minus_di" | "atr_pct" | "zscore": {"period": int}   (zscore = how many standard deviations the close is from its average)
+- "roc": {"period": int} (% change over the last N candles) | "range_pos": {"period": int} (0 = at the N-candle low, 100 = at the high)
+- "bb_width": {"period": int, "mult": number} (band width as % of the middle line)
+- "atr_rank" | "bbw_rank": {"period": int, "lookback": int} (0-100 rank against the last `lookback` values; low bbw_rank = a squeeze)
 - "hour" (UTC hour 0-23) | "weekday" (0 = Monday … 4 = Friday)
 condition: {"left": operand, "op": "gt"|"lt"|"gte"|"lte"|"crosses_above"|"crosses_below", "right": operand}
 condition set: {"all": [conditions that must ALL be true], "any": [conditions where at least ONE must be true]}

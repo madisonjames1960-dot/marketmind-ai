@@ -574,6 +574,56 @@ def get_backtest_result(ctx: ToolContext, args: dict) -> dict:
     }
 
 
+def _mind_market(args: dict) -> tuple[str | None, str | None]:
+    sym = None
+    if args.get("market"):
+        m = find(str(args["market"])[:40])
+        sym = m["symbol"] if m else None
+    tf = str(args.get("timeframe") or "") or None
+    if tf and tf not in ("1h", "4h", "1day"):
+        tf = {"daily": "1day", "1d": "1day", "4 hours": "4h", "1 hour": "1h", "hourly": "1h"}.get(tf.lower())
+    return sym, tf
+
+
+def get_market_mind(ctx: ToolContext, args: dict) -> dict:
+    """Market Mind's newest study for a market: verdict and its checks, the strategy chosen for each market type
+    (or none), the comparison with simple baselines, and the latest live decision. Reads saved results only."""
+    from app.mind import evidence, health, regime
+    from app.models import MindDecision, MindRun
+    sym, tf = _mind_market(args)
+    q = select(MindRun).where(MindRun.user_id == ctx.user.id, MindRun.status == "done")
+    if sym:
+        q = q.where(MindRun.symbol == sym)
+    if tf:
+        q = q.where(MindRun.timeframe == tf)
+    run = ctx.db.scalars(q.order_by(MindRun.finished_at.desc()).limit(1)).first()
+    if not run:
+        return {"data_available": False, "note": "No Market Mind study for that market yet. The user runs studies on the Market Mind page."}
+    res = run.results or {}
+    names = {c["key"]: f"{s['name']} ({c['label']})" for s in res.get("library", []) for c in s["configs"]}
+    choices = {}
+    for reg, cell in (res.get("model") or {}).items():
+        best = (cell.get("candidates") or [{}])[0]
+        choices[regime.LABELS.get(reg, reg)] = {"chosen": names.get(cell.get("pick")) if cell.get("pick") else "NO TRADE",
+                                                "why": cell.get("always_no_trade") or (best.get("reasons") or ["No strategy has enough trades here."])[0]}
+    last = ctx.db.scalars(select(MindDecision).where(MindDecision.user_id == ctx.user.id, MindDecision.symbol == run.symbol,
+                                                     MindDecision.timeframe == run.timeframe).order_by(MindDecision.id.desc()).limit(1)).first()
+    h = health.market_health(ctx.db, ctx.user.id, run.symbol, run.timeframe)
+    return {
+        "market": run.symbol, "timeframe": run.timeframe, "study_finished": run.finished_at.isoformat() if run.finished_at else None,
+        "verdict": res.get("verdict"), "may_suggest_trades": run.live_allowed,
+        "data": {k: res.get(k) for k in ("candles", "first_candle", "last_candle", "test_from")},
+        "adaptive_on_unseen_data": res.get("adaptive"), "baselines": res.get("baselines"), "single_strategies": res.get("by_strategy"),
+        "hindsight_best": res.get("hindsight_best"), "choice_by_market_type": choices,
+        "market_type_share_pct": res.get("regime_share"), "market_type_check": res.get("regime_check"),
+        "latest_live_decision": None if not last else {"at": last.at.isoformat(), "candle": last.candle, "market_type": regime.LABELS.get(last.regime or "", last.regime),
+                                                       "confidence": last.confidence, "decision": last.decision, "summary": last.summary},
+        "health": None if not h else {"status": h["status"], "flags": h["flags"], "changes": h["changes"], "live_results": h["live"]},
+        "reminder": "Numbers come from code; explain them, never change them. R = the amount risked per trade. "
+                    "NO TRADE is the normal answer when no strategy has proven an edge. Past results don't promise future profit.",
+    }
+
+
 def calculate_position_size(ctx: ToolContext, args: dict) -> dict:
     """Deterministic: units = (equity × risk%) ÷ |entry − stop|."""
     try:
@@ -689,6 +739,11 @@ TOOLS: list[Tool] = [
     Tool("get_backtest_result", "One Strategy Lab test in detail: costs and settings used, rules in plain words, results on all data, the first 70% and the unseen last 30%, walk-forward pieces, Monte Carlo ranges, warnings. Use it to explain a test; never change its numbers.",
          "read", {"type": "object", "properties": {"test_id": {"type": "string"}, "strategy": {"type": "string"}}}, get_backtest_result,
          untrusted_output=True),
+    Tool("get_market_mind", "Market Mind (the adaptive multi-strategy engine): the newest study for a market and timeframe — whether choosing a "
+         "strategy by market type was proven on unseen data after costs, which strategy (or NO TRADE) is chosen for each market type and why, "
+         "the comparison with each single strategy, the fair rival, buy-and-hold and not trading, health warnings and the latest live decision.",
+         "read", {"type": "object", "properties": {"market": {"type": "string", "description": "e.g. EURUSD, gold, BTC"},
+                                                    "timeframe": {"type": "string", "enum": ["1h", "4h", "1day"]}}}, get_market_mind),
     Tool("calculate_position_size", "Exact position size from equity, risk %, entry and stop-loss, with minimum-size and risk-limit checks. Use this instead of doing the maths yourself.",
          "calculate", {"type": "object", "properties": {
              "account_equity": {"type": "number"}, "entry_price": {"type": "number"}, "stop_loss_price": {"type": "number"},

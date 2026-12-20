@@ -38,6 +38,8 @@ const ACTIONS: Record<string, string> = {
   "trading.account_on": "Switched trading on for an account", "trading.account_off": "Switched trading off for an account",
   "trading.live_unlocked": "Unlocked real-money trading", "trading.live_unlock_refused": "Real-money unlock refused",
   "trading.caps": "Changed real-money caps", "trading.strategy_on": "Switched a strategy on", "trading.strategy_off": "Switched a strategy off",
+  "trading.protections": "Changed the extra safety limits", "mind.run": "Started a Market Mind study", "mind.on": "Switched Market Mind on",
+  "mind.off": "Switched Market Mind off", "mind.library_add": "Added a strategy to Market Mind", "mind.library_remove": "Removed a strategy from Market Mind",
   "ai.trade_idea": "AI suggested a trade idea",
 };
 

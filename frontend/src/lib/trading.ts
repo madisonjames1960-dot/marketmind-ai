@@ -12,7 +12,7 @@ export type CheckResult = {
 export type Idea = {
   id: string; account_id: string; account: string | null; money: Money | null; symbol: string; market: string; side: "buy" | "sell";
   entry_price: number; stop_loss: number; take_profit: number; risk_pct: number; risk_amount: number | null; quantity: number | null;
-  currency: string; source: "you" | "ai" | "strategy"; reason: string;
+  currency: string; source: "you" | "ai" | "strategy" | "mind"; reason: string;
   status: "blocked" | "waiting" | "approved" | "placed" | "failed" | "rejected" | "expired";
   checks: Check[]; failed: string[]; notes: string[]; reward_risk: number | null; created_at: string; expires_at: string;
   decided_at: string | null; decided_by: string | null;
@@ -39,7 +39,8 @@ export type Overview = {
   emergency_at: string | null;
   watcher: { online: boolean; last_seen: string | null; minutes_ago: number | null; has_connector: boolean };
   limits: { risk_per_trade_pct: number; daily_loss_limit_pct: number; weekly_loss_limit_pct: number; max_positions: number;
-    leverage: boolean; live_max_risk_usd: number; live_daily_loss_usd: number; real_today_usd: number };
+    leverage: boolean; live_max_risk_usd: number; live_daily_loss_usd: number; real_today_usd: number;
+    max_drawdown_pct: number; max_losing_streak: number; losing_streak_pause_hours: number; max_open_risk_pct: number };
   accounts: TradingAccount[]; waiting: Idea[]; recent_ideas: Idea[]; open: Trade[]; closed: Trade[];
   finished_trades: Record<Money, number>; markets: { symbol: string; name: string; class: string }[]; live_confirm_text: string;
 };
@@ -59,4 +60,4 @@ export function moneyTone(m: Money | null | undefined): string {
   return m === "real" ? "border-down/40 bg-down/10 text-down" : m === "demo" ? "border-warn/30 bg-warn/10 text-warn" : "border-line bg-panel-2 text-muted";
 }
 
-export const SOURCE_LABEL: Record<Idea["source"], string> = { you: "You", ai: "AI Analyst", strategy: "Strategy" };
+export const SOURCE_LABEL: Record<Idea["source"], string> = { you: "You", ai: "AI Analyst", strategy: "Strategy", mind: "Market Mind" };

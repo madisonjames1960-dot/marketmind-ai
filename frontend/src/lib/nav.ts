@@ -1,5 +1,5 @@
 import {
-  BookOpen, Bot, BriefcaseBusiness, CalendarRange, CandlestickChart, FlaskConical, Globe2, LayoutDashboard, Link2,
+  BookOpen, Bot, BrainCircuit, BriefcaseBusiness, CalendarRange, CandlestickChart, FlaskConical, Globe2, LayoutDashboard, Link2,
   type LucideIcon, NotebookPen, Settings, ShieldHalf,
 } from "lucide-react";
 
@@ -18,6 +18,8 @@ export const NAV: NavItem[] = [
     blurb: "Trade ideas, approvals, paper trading and your open trades. Every trade passes the safety checks first and has a stop-loss." },
   { key: "portfolio", label: "Portfolio", href: "/app/portfolio", icon: BriefcaseBusiness, phase: 6,
     blurb: "All accounts together or one by one: equity, positions, profit and loss, fees and currency exposure." },
+  { key: "mind", label: "Market Mind", href: "/app/mind", icon: BrainCircuit, phase: 7,
+    blurb: "Reads what kind of market it is and uses a strategy proven in that kind of market, or says NO TRADE. Every choice is tested on unseen data against simple rivals first." },
   { key: "strategy", label: "Strategy Lab", href: "/app/strategy", icon: FlaskConical, phase: 5,
     blurb: "Test your Academy strategies on past prices with real fees, spreads and slippage. Unseen-data, walk-forward and Monte Carlo checks catch strategies that only look good on paper." },
   { key: "academy", label: "Academy", href: "/app/academy", icon: BookOpen, phase: 4,

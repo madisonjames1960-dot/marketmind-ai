@@ -89,6 +89,14 @@ class Caps(BaseModel):
     password: str | None = Field(None, max_length=200)
 
 
+class Protections(BaseModel):
+    max_drawdown_pct: float = Field(ge=1, le=50)
+    max_losing_streak: int = Field(ge=1, le=20)
+    losing_streak_pause_hours: int = Field(ge=1, le=168)
+    max_open_risk_pct: float = Field(gt=0, le=20)
+    password: str | None = Field(None, max_length=200)
+
+
 class Activate(BaseModel):
     run_id: str
     account_id: str
@@ -114,6 +122,8 @@ def _limits(db: Session, user: User, now: datetime) -> dict:
     return {"risk_per_trade_pct": st.risk_per_trade_pct, "daily_loss_limit_pct": st.daily_loss_limit_pct,
             "weekly_loss_limit_pct": st.weekly_loss_limit_pct, "max_positions": st.max_positions, "leverage": st.leverage_enabled,
             "live_max_risk_usd": st.live_max_risk_usd, "live_daily_loss_usd": st.live_daily_loss_usd,
+            "max_drawdown_pct": st.max_drawdown_pct, "max_losing_streak": st.max_losing_streak,
+            "losing_streak_pause_hours": st.losing_streak_pause_hours, "max_open_risk_pct": st.max_open_risk_pct,
             "real_today_usd": round(T.real_day_pl_usd(db, user.id, day), 2), "day_starts": day.isoformat(), "week_starts": week.isoformat()}
 
 
@@ -283,6 +293,29 @@ def caps(body: Caps, request: Request, user: User = Depends(get_current_user), d
                  client_ip(request))
     db.commit()
     return {"live_max_risk_usd": st.live_max_risk_usd, "live_daily_loss_usd": st.live_daily_loss_usd}
+
+
+@router.patch("/trading/protections")
+def protections(body: Protections, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Drawdown stop, losing-streak pause and the limit for all open trades together. Tightening is free;
+    loosening any of them needs the password, like the real-money caps."""
+    st = T.settings_of(db, user)
+    loosening = (body.max_drawdown_pct > st.max_drawdown_pct or body.max_losing_streak > st.max_losing_streak
+                 or body.losing_streak_pause_hours < st.losing_streak_pause_hours or body.max_open_risk_pct > st.max_open_risk_pct)
+    if loosening and not verify_password(body.password or "", user.password_hash):
+        raise HTTPException(403, "Loosening a safety limit needs your password.")
+    before = [st.max_drawdown_pct, st.max_losing_streak, st.losing_streak_pause_hours, st.max_open_risk_pct]
+    st.max_drawdown_pct, st.max_losing_streak = body.max_drawdown_pct, body.max_losing_streak
+    st.losing_streak_pause_hours, st.max_open_risk_pct = body.losing_streak_pause_hours, body.max_open_risk_pct
+    after = [st.max_drawdown_pct, st.max_losing_streak, st.losing_streak_pause_hours, st.max_open_risk_pct]
+    journal.write(db, user.id, "note", f"Safety limits changed: drawdown stop {before[0]:g}% → {after[0]:g}%, pause after "
+                  f"{before[1]} → {after[1]} losses in a row for {before[2]} → {after[2]} hours, all open trades together "
+                  f"{before[3]:g}% → {after[3]:g}%.")
+    audit.record(db, "trading.protections", "trading", user.id, {"before": before, "after": after, "loosened": loosening},
+                 client_ip(request))
+    db.commit()
+    return {"max_drawdown_pct": st.max_drawdown_pct, "max_losing_streak": st.max_losing_streak,
+            "losing_streak_pause_hours": st.losing_streak_pause_hours, "max_open_risk_pct": st.max_open_risk_pct}
 
 
 @router.get("/trading/journal")

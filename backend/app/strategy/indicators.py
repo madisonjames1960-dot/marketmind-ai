@@ -164,6 +164,83 @@ def adx(high: list, low: list, close: list, n: int) -> Series:
     return out
 
 
+# ---------------------------------------------------------- added for Market Mind (Dec 2026)
+
+def directional(high: list, low: list, close: list, n: int) -> tuple[Series, Series]:
+    """+DI and -DI (which side is pushing harder), the same way ADX works them out."""
+    size = len(close)
+    pdi: Series = [None] * size
+    mdi: Series = [None] * size
+    if size <= n + 1:
+        return pdi, mdi
+    plus_dm, minus_dm = [0.0], [0.0]
+    for i in range(1, size):
+        up, down = high[i] - high[i - 1], low[i - 1] - low[i]
+        plus_dm.append(up if up > down and up > 0 else 0.0)
+        minus_dm.append(down if down > up and down > 0 else 0.0)
+    tr = true_range(high, low, close)
+    atr_s, p_s, m_s = wilder(tr[1:], n), wilder(plus_dm[1:], n), wilder(minus_dm[1:], n)
+    for j in range(len(atr_s)):
+        if atr_s[j]:
+            pdi[j + 1], mdi[j + 1] = 100 * p_s[j] / atr_s[j], 100 * m_s[j] / atr_s[j]
+    return pdi, mdi
+
+
+def bb_width(close: list, n: int, mult: float) -> Series:
+    """Bollinger Band width as % of the middle line. Small = quiet, squeezed market."""
+    up, mid, lo = bollinger(close, n, mult)
+    return [None if u is None or not m else (u - lw) / m * 100 for u, m, lw in zip(up, mid, lo)]
+
+
+def atr_pct(high: list, low: list, close: list, n: int) -> Series:
+    a = atr(high, low, close, n)
+    return [None if v is None or not c else v / c * 100 for v, c in zip(a, close)]
+
+
+def roc(close: list, n: int) -> Series:
+    """% change of the close over the last n candles."""
+    out: Series = [None] * len(close)
+    for i in range(n, len(close)):
+        if close[i - n]:
+            out[i] = (close[i] / close[i - n] - 1) * 100
+    return out
+
+
+def range_pos(high: list, low: list, close: list, n: int) -> Series:
+    """Where the close sits inside the last n candles' high-low range: 0 = at the low, 100 = at the high."""
+    out: Series = [None] * len(close)
+    for i in range(n - 1, len(close)):
+        hh, ll = max(high[i - n + 1:i + 1]), min(low[i - n + 1:i + 1])
+        out[i] = 50.0 if hh == ll else (close[i] - ll) / (hh - ll) * 100
+    return out
+
+
+def zscore(close: list, n: int) -> Series:
+    """How many standard deviations the close is from its n-candle average."""
+    mid = sma(close, n)
+    out: Series = [None] * len(close)
+    for i in range(n - 1, len(close)):
+        w = close[i - n + 1:i + 1]
+        sd = (sum((v - mid[i]) ** 2 for v in w) / n) ** 0.5
+        out[i] = 0.0 if sd == 0 else (close[i] - mid[i]) / sd
+    return out
+
+
+def rank(x: Series, lookback: int) -> Series:
+    """Percentile (0-100) of each value against its own last `lookback` values (itself included).
+    Uses only that bar and earlier bars."""
+    out: Series = [None] * len(x)
+    for i in range(len(x)):
+        v = x[i]
+        if v is None or i - lookback + 1 < 0:
+            continue
+        w = [u for u in x[i - lookback + 1:i + 1] if u is not None]
+        if len(w) < lookback:
+            continue
+        out[i] = sum(1 for u in w if u <= v) / len(w) * 100
+    return out
+
+
 class Book:
     """Price data for one market plus a cache of every indicator already worked out.
 
@@ -226,6 +303,24 @@ class Book:
             k, d = stochastic(self.high, self.low, self.close, key[1], key[2])
             self._cache[("stoch_k", *key[1:])], self._cache[("stoch_d", *key[1:])] = k, d
             return self._cache[key]
+        elif ind in ("plus_di", "minus_di"):
+            p, m = directional(self.high, self.low, self.close, key[1])
+            self._cache[("plus_di", key[1])], self._cache[("minus_di", key[1])] = p, m
+            return self._cache[key]
+        elif ind == "bb_width":
+            s = bb_width(self.close, key[1], key[2])
+        elif ind == "atr_pct":
+            s = atr_pct(self.high, self.low, self.close, key[1])
+        elif ind == "roc":
+            s = roc(self.close, key[1])
+        elif ind == "range_pos":
+            s = range_pos(self.high, self.low, self.close, key[1])
+        elif ind == "zscore":
+            s = zscore(self.close, key[1])
+        elif ind == "atr_rank":
+            s = rank(self.series(("atr", key[1])), key[2])
+        elif ind == "bbw_rank":
+            s = rank(self.series(("bb_width", key[1], 2.0)), key[2])
         elif ind == "hour":
             s = [float(d.hour) for d in self.datetimes()]
         elif ind == "weekday":
