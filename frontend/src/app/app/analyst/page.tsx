@@ -112,8 +112,13 @@ function AnalystInner() {
   function newChat() { setActiveId(null); setMessages([]); setError(""); setShowHistory(false); }
 
   async function remove(id: string) {
-    if (!confirm("Delete this conversation? This can't be undone.")) return;
-    await api(`/ai/conversations/${id}`, { method: "DELETE" }).catch(() => {});
+    if (!confirm("Delete this chat? This can't be undone.")) return;
+    try {
+      await api(`/ai/conversations/${id}`, { method: "DELETE" });
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
     if (id === activeId) newChat();
     loadConvs();
   }
@@ -172,7 +177,7 @@ function AnalystInner() {
         {convs.map((c) => (
           <div key={c.id} className={`group flex items-center rounded-lg ${c.id === activeId ? "bg-accent-soft" : "hover:bg-panel-2"}`}>
             <button onClick={() => open(c.id)} className="min-w-0 flex-1 truncate px-3 py-2 text-left text-sm text-muted">{c.title}</button>
-            <button onClick={() => remove(c.id)} aria-label="Delete conversation" className="p-2 text-faint opacity-60 hover:text-down group-hover:opacity-100"><Trash2 className="h-3.5 w-3.5" /></button>
+            <button onClick={() => remove(c.id)} aria-label="Delete conversation" title="Delete conversation" className="p-2.5 text-faint hover:text-down lg:opacity-60 lg:group-hover:opacity-100"><Trash2 className="h-4 w-4 lg:h-3.5 lg:w-3.5" /></button>
           </div>
         ))}
       </div>
@@ -202,9 +207,17 @@ function AnalystInner() {
             <button onClick={() => setShowHistory(true)} aria-label="Conversations" className="rounded-lg p-1.5 text-muted hover:bg-panel-2 lg:hidden"><History className="h-5 w-5" /></button>
             <h1 className="font-medium">AI Analyst</h1>
           </div>
+          <div className="flex items-center gap-2">
+          {activeId && !busy && (
+            <button onClick={() => remove(activeId)} aria-label="Delete this chat" title="Delete this chat"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:border-down/40 hover:text-down">
+              <Trash2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Delete chat</span>
+            </button>
+          )}
           {status && (status.connected
             ? <span className="rounded-full border border-up/30 bg-up/10 px-2.5 py-1 text-[11px] text-up">AI connected · {status.tools.length} tools</span>
             : <span className="rounded-full border border-warn/30 bg-warn/10 px-2.5 py-1 text-[11px] text-warn">Setup mode · AI key needed</span>)}
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto">
