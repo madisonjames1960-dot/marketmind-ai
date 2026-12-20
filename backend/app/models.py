@@ -67,6 +67,13 @@ class UserSettings(Base):
     monthly_review_pct: Mapped[float] = mapped_column(Float, nullable=False, default=5.0)
     max_positions: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
     leverage_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Phase 7: real-money caps, emergency stop and the PC watcher's last check-in.
+    live_max_risk_usd: Mapped[float] = mapped_column(Float, nullable=False, default=2.0, server_default="2")
+    live_daily_loss_usd: Mapped[float] = mapped_column(Float, nullable=False, default=5.0, server_default="5")
+    trading_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    paused_reason: Mapped[str | None] = mapped_column(String(300))
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    watchdog_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="settings")
@@ -77,6 +84,8 @@ class UserSettings(Base):
         CheckConstraint("answer_style IN ('simple','detailed')", name="ck_settings_style"),
         CheckConstraint("risk_per_trade_pct > 0 AND risk_per_trade_pct <= 5", name="ck_settings_risk"),
         CheckConstraint("max_positions BETWEEN 1 AND 20", name="ck_settings_positions"),
+        CheckConstraint("live_max_risk_usd > 0 AND live_max_risk_usd <= 10", name="ck_settings_live_risk"),
+        CheckConstraint("live_daily_loss_usd > 0 AND live_daily_loss_usd <= 25", name="ck_settings_live_daily"),
     )
 
 
@@ -456,7 +465,11 @@ class ConnectedAccount(Base):
     __table_args__ = (
         CheckConstraint("provider IN ('paper','binance','bybit','okx','mt5')", name="ck_accounts_provider"),
         CheckConstraint("environment IN ('demo','live')", name="ck_accounts_env"),
-        CheckConstraint("access_mode IN ('read_only','paper')", name="ck_accounts_mode"),  # no live trading in Phase 6
+        # live_trading only on a live account, demo_trading only on a demo account (Phase 7)
+        CheckConstraint("access_mode IN ('read_only','paper','demo_trading','live_trading') AND "
+                        "(access_mode <> 'live_trading' OR environment = 'live') AND "
+                        "(access_mode <> 'demo_trading' OR environment = 'demo') AND "
+                        "(access_mode <> 'paper' OR provider = 'paper')", name="ck_accounts_mode"),
         CheckConstraint("status IN ('awaiting_credentials','awaiting_connector','connected','error','disabled')", name="ck_accounts_status"),
     )
 
@@ -530,3 +543,166 @@ class BrokerTrade(Base):
 
     __table_args__ = (Index("uq_broker_trades", "account_id", "broker_trade_id", unique=True),
                       Index("ix_broker_trades_time", "account_id", "executed_at"))
+
+
+
+# ---------------------------------------------------------------- Phase 7: trading, risk, journal
+
+class TradeProposal(Base):
+    """A trade idea. Nothing is sent to a broker unless the risk engine approves it AND (for real money)
+    the user approves it in the app. A chat message can never approve."""
+
+    __tablename__ = "trade_proposals"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)  # MarketMind market symbol
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)  # price when proposed
+    stop_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    take_profit: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_amount: Mapped[float | None] = mapped_column(Float)  # account currency
+    quantity: Mapped[float | None] = mapped_column(Float)  # base units (paper/crypto) — MT5 lots are worked out on the PC
+    source: Mapped[str] = mapped_column(String(10), nullable=False)  # user | ai | strategy
+    strategy_spec_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_specs.id", ondelete="SET NULL"))
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    confidence: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="checking")
+    risk_check: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(String(20))  # app_user | autonomous | risk_engine | expired
+
+    __table_args__ = (
+        CheckConstraint("side IN ('buy','sell')", name="ck_proposal_side"),
+        CheckConstraint("source IN ('user','ai','strategy')", name="ck_proposal_source"),
+        CheckConstraint("status IN ('checking','rejected','awaiting_approval','approved','sent','filled','failed','cancelled','expired')",
+                        name="ck_proposal_status"),
+        CheckConstraint("decided_by IS NULL OR decided_by IN ('app_user','autonomous','risk_engine','expired','emergency_stop')", name="ck_proposal_decider"),
+        Index("ix_proposals_user_time", "user_id", "created_at"),
+    )
+
+
+class TradeOrder(Base):
+    """One order sent (or queued) to a broker. Never re-sent automatically: an unclear result becomes 'unknown'
+    and is settled by the next broker sync."""
+
+    __tablename__ = "trade_orders"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("trade_proposals.id", ondelete="CASCADE"))
+    position_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))  # for close orders
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    action: Mapped[str] = mapped_column(String(10), nullable=False)  # open | close
+    client_order_id: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="queued")
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(String(500))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("action IN ('open','close')", name="ck_order_action"),
+        CheckConstraint("status IN ('queued','sent','filled','rejected','failed','unknown','cancelled')", name="ck_order_status"),
+    )
+
+
+class TradePosition(Base):
+    """A position MarketMind opened (paper, demo or real). Broker figures win when they differ."""
+
+    __tablename__ = "trade_positions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("trade_proposals.id", ondelete="SET NULL"))
+    strategy_spec_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_specs.id", ondelete="SET NULL"))
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    broker_symbol: Mapped[str | None] = mapped_column(String(40))
+    broker_ref: Mapped[str | None] = mapped_column(String(80))  # MT5 ticket / exchange order id
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    entry_price: Mapped[float] = mapped_column(Float, nullable=False)
+    stop_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    take_profit: Mapped[float | None] = mapped_column(Float)
+    risk_amount: Mapped[float | None] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="USD")
+    stop_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="open")
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    pnl: Mapped[float | None] = mapped_column(Float)
+    close_reason: Mapped[str | None] = mapped_column(String(40))
+
+    __table_args__ = (CheckConstraint("status IN ('open','closing','closed')", name="ck_position_status"),
+                      CheckConstraint("side IN ('buy','sell')", name="ck_position_side"))
+
+
+class JournalEntry(Base):
+    """Every trade idea, risk decision, approval, order, fill and close. Append-only (database trigger)."""
+
+    __tablename__ = "journal_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    account_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (Index("ix_journal_user_time", "user_id", "created_at"),)
+
+
+class StrategyActivation(Base):
+    """A tested strategy switched on for one market on one account: it can then create trade ideas."""
+
+    __tablename__ = "strategy_activations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    spec_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_specs.id", ondelete="CASCADE"), nullable=False)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("connected_accounts.id", ondelete="CASCADE"), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(6), nullable=False)
+    risk_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_signal_time: Mapped[str | None] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (Index("uq_activation", "spec_id", "account_id", "symbol", "timeframe", unique=True),)
+
+
+# ---------------------------------------------------------------- Phase 8: accuracy tracking
+
+class PredictionRecord(Base):
+    """A direction call (weekly top pick, AI trade idea, strategy signal) checked later against the real price."""
+
+    __tablename__ = "prediction_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)  # weekly_pick | ai_idea | strategy_signal
+    source_ref: Mapped[str] = mapped_column(String(80), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+    bias: Mapped[str] = mapped_column(String(5), nullable=False)  # long | short
+    confidence: Mapped[int | None] = mapped_column(Integer)  # 0-100 as stated when made
+    start_price: Mapped[float] = mapped_column(Float, nullable=False)
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    end_price: Mapped[float | None] = mapped_column(Float)
+    move_pct: Mapped[float | None] = mapped_column(Float)
+    correct: Mapped[bool | None] = mapped_column(Boolean)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("uq_prediction", "source", "source_ref", "symbol", unique=True),
+                      CheckConstraint("bias IN ('long','short')", name="ck_prediction_bias"))

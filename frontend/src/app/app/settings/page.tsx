@@ -104,29 +104,23 @@ export default function SettingsPage() {
         </div>
       </Section>
 
-      <Section title="Operating mode" desc="Trading modes unlock only after their phase is built and passes its safety tests.">
+      <Section title="Operating mode" desc="How trade ideas are handled. Real-money trades always wait for your tap, whatever the mode.">
         <div className="grid gap-2 sm:grid-cols-2">
           {Object.entries(s.modes).map(([key, m]) => (
-            <div key={key} className={`rounded-xl border p-3.5 ${s.operating_mode === key ? "border-up/40 bg-up/5" : "border-line bg-panel-2"} ${!m.available ? "opacity-70" : ""}`}>
+            <button key={key} type="button" disabled={!m.available || s.operating_mode === key} onClick={() => save({ operating_mode: key })}
+              className={`rounded-xl border p-3.5 text-left ${s.operating_mode === key ? "border-up/40 bg-up/5" : "border-line bg-panel-2 hover:border-accent"} ${!m.available ? "opacity-70" : ""}`}>
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium">{m.label}</p>
                 {s.operating_mode === key ? <span className="text-[11px] text-up">Active</span>
                   : !m.available && <span className="flex items-center gap-1 text-[11px] text-faint"><Lock className="h-3 w-3" />Phase {m.unlocks_in_phase}</span>}
               </div>
               <p className="mt-1 text-xs text-muted">{m.description}</p>
-            </div>
+            </button>
           ))}
         </div>
       </Section>
 
-      <Section title="Risk limits" desc="Safe starting limits for a $100–$300 account. Editable when the risk engine is built (Phase 7).">
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {[["Risk per trade", `${s.risk_per_trade_pct}%`], ["Daily loss limit", `${s.daily_loss_limit_pct}%`], ["Weekly loss limit", `${s.weekly_loss_limit_pct}%`],
-            ["Monthly review at", `${s.monthly_review_pct}% drawdown`], ["Max open positions", s.max_positions], ["Leverage", s.leverage_enabled ? "On" : "Off"]].map(([k, v]) => (
-            <div key={String(k)} className="rounded-lg bg-panel-2 px-3 py-2.5"><dt className="text-xs text-faint">{k}</dt><dd className="num mt-0.5 text-sm">{v}</dd></div>
-          ))}
-        </dl>
-      </Section>
+      <RiskLimits s={s} save={save} />
 
       <Section title="Password" desc="Changing it logs out your other devices.">
         <form onSubmit={changePassword} className="grid gap-4 sm:grid-cols-2">
@@ -139,5 +133,37 @@ export default function SettingsPage() {
         </form>
       </Section>
     </div>
+  );
+}
+
+function RiskLimits({ s, save }: { s: Settings; save: (p: Partial<Settings>) => Promise<void> }) {
+  const [v, setV] = useState({ risk: String(s.risk_per_trade_pct), day: String(s.daily_loss_limit_pct), week: String(s.weekly_loss_limit_pct),
+    month: String(s.monthly_review_pct), pos: String(s.max_positions) });
+  const field = "num mt-1 w-full rounded-lg border border-line bg-panel px-2.5 py-2 text-sm outline-none focus:border-accent";
+  const rows: [keyof typeof v, string, string][] = [["risk", "Risk per trade (%)", "0.05–2"], ["day", "Daily loss limit (%)", "0.25–10"],
+    ["week", "Weekly loss limit (%)", "0.5–20"], ["month", "Monthly review at (% drop)", "1–30"], ["pos", "Max open positions", "1–10"]];
+  return (
+    <Section title="Risk limits" desc="The risk engine blocks any trade that breaks these. Hitting the daily or weekly limit stops trading automatically.">
+      <form onSubmit={(e) => { e.preventDefault(); save({ risk_per_trade_pct: Number(v.risk), daily_loss_limit_pct: Number(v.day),
+        weekly_loss_limit_pct: Number(v.week), monthly_review_pct: Number(v.month), max_positions: Number(v.pos) }); }}>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {rows.map(([k, label, range]) => (
+            <label key={k} className="rounded-lg bg-panel-2 px-3 py-2.5">
+              <span className="text-xs text-faint">{label}</span>
+              <input inputMode="decimal" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} className={field} />
+              <span className="mt-1 block text-[11px] text-faint">Allowed {range}</span>
+            </label>
+          ))}
+          <div className="rounded-lg bg-panel-2 px-3 py-2.5">
+            <span className="text-xs text-faint">Leverage</span>
+            <button type="button" onClick={() => save({ leverage_enabled: !s.leverage_enabled })}
+              className={`mt-1 w-full rounded-lg border px-2.5 py-2 text-sm ${s.leverage_enabled ? "border-warn/40 text-warn" : "border-line"}`}>
+              {s.leverage_enabled ? "On — tap to switch off" : "Off — tap to switch on"}</button>
+            <span className="mt-1 block text-[11px] text-faint">Off = a trade can&apos;t be bigger than your account. Forex on a small account needs it on (the smallest lot is about $1,000).</span>
+          </div>
+        </div>
+        <button className="mt-3 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-strong">Save limits</button>
+      </form>
+    </Section>
   );
 }

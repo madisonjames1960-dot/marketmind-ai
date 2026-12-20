@@ -1,6 +1,7 @@
 """OKX (V5) — read only. Only GET requests. Demo uses the 'x-simulated-trading: 1' header."""
 import base64
 import hashlib
+import json
 import hmac
 from datetime import datetime, timezone
 from urllib.parse import urlencode
@@ -16,14 +17,25 @@ class _Client:
     def __init__(self, http, key, secret, passphrase, demo):
         self.http, self.key, self.secret, self.passphrase, self.demo = http, key, secret, passphrase, demo
 
-    def get(self, path: str, params: dict | None = None):
-        rp = path + (f"?{urlencode(params)}" if params else "")
-        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
-        sig = base64.b64encode(hmac.new(self.secret.encode(), (ts + "GET" + rp).encode(), hashlib.sha256).digest()).decode()
+    def post(self, path: str, body: dict | list):
+        return self.get(path, body, method="POST")
+
+    def get(self, path: str, params=None, method: str = "GET"):
+        now = datetime.now(timezone.utc)
+        ts = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+        if method == "POST":
+            rp, payload = path, json.dumps(params, separators=(",", ":"))
+        else:
+            rp, payload = path + (f"?{urlencode(params)}" if params else ""), ""
+        sig = base64.b64encode(hmac.new(self.secret.encode(), (ts + method + rp + payload).encode(), hashlib.sha256).digest()).decode()
         h = {"OK-ACCESS-KEY": self.key, "OK-ACCESS-SIGN": sig, "OK-ACCESS-TIMESTAMP": ts, "OK-ACCESS-PASSPHRASE": self.passphrase}
         if self.demo:
             h["x-simulated-trading"] = "1"
-        r = self.http.get(BASE + rp, headers=h)
+        if method == "POST":
+            h["Content-Type"] = "application/json"
+            r = self.http.post(BASE + rp, content=payload, headers=h)
+        else:
+            r = self.http.get(BASE + rp, headers=h)
         try:
             data = r.json()
         except ValueError:
@@ -33,7 +45,11 @@ class _Client:
             hint = " It looks like a demo key used as live, or the other way round." if code == "50101" else ""
             raise BrokerError("bad_key", "OKX did not accept this key. Check the API key, secret and passphrase." + hint)
         if code != "0":
-            raise BrokerError("broker_error", f"OKX error {code}: {str(data.get('msg'))[:160]}")
+            detail = ""
+            for d in data.get("data") or []:
+                if isinstance(d, dict) and d.get("sMsg"):
+                    detail = " — " + str(d["sMsg"])[:120]
+            raise BrokerError("broker_error", f"OKX error {code}: {str(data.get('msg'))[:120]}{detail}", code)
         return data.get("data") or []
 
 

@@ -19,12 +19,13 @@ CURRENCIES = ("USD", "NGN", "EUR", "GBP", "USDT")
 MODE_INFO = {
     "research": {"label": "Research Only", "unlocks_in_phase": 1, "available": True,
                  "description": "Analysis and reports. No orders are placed."},
-    "paper": {"label": "Paper Trading", "unlocks_in_phase": 7, "available": False,
-              "description": "Practice trades with pretend money."},
-    "approval": {"label": "Approval-Based Trading", "unlocks_in_phase": 7, "available": False,
-                 "description": "The AI proposes trades. You approve or reject each one."},
-    "autonomous": {"label": "Fully Autonomous", "unlocks_in_phase": 7, "available": False,
-                   "description": "Trades inside your risk limits. Needs all safety tests passed first."},
+    "paper": {"label": "Paper Trading", "unlocks_in_phase": 7, "available": True,
+              "description": "Practice trades with pretend money on the paper account only."},
+    "approval": {"label": "Approval-Based Trading", "unlocks_in_phase": 7, "available": True,
+                 "description": "Trade ideas wait for your tap before anything is sent. Works on paper, demo and (once unlocked) real accounts."},
+    "autonomous": {"label": "Fully Autonomous", "unlocks_in_phase": 7, "available": True,
+                   "description": "Strategy ideas that pass the risk engine are sent without asking — on paper and demo accounts only. "
+                                  "Real-money trades always wait for your tap. Needs 5 finished practice trades first."},
 }
 
 
@@ -52,6 +53,13 @@ class SettingsIn(BaseModel):
     operating_mode: Literal["research", "paper", "approval", "autonomous"] | None = None
     experience_level: Literal["beginner", "intermediate", "advanced"] | None = None
     answer_style: Literal["simple", "detailed"] | None = None
+    # Risk limits (Phase 7). Bounds keep a small account safe; the database checks them too.
+    risk_per_trade_pct: float | None = Field(default=None, ge=0.05, le=2.0)
+    daily_loss_limit_pct: float | None = Field(default=None, ge=0.25, le=10.0)
+    weekly_loss_limit_pct: float | None = Field(default=None, ge=0.5, le=20.0)
+    monthly_review_pct: float | None = Field(default=None, ge=1.0, le=30.0)
+    max_positions: int | None = Field(default=None, ge=1, le=10)
+    leverage_enabled: bool | None = None
 
 
 def _out(user: User, s: UserSettings) -> SettingsOut:
@@ -96,7 +104,19 @@ def update_settings(body: SettingsIn, request: Request, user: User = Depends(get
             403, f"{info['label']} is locked until Phase {info['unlocks_in_phase']} is built and passes its safety tests."
         )
 
-    for field in ("base_currency", "operating_mode", "experience_level", "answer_style"):
+    if body.operating_mode == "autonomous" and s.operating_mode != "autonomous":
+        from app.trading.readiness import MIN_PRACTICE_TRADES, practice_trades
+        n = practice_trades(db, user.id)
+        if n < MIN_PRACTICE_TRADES:
+            raise HTTPException(403, f"Fully Autonomous needs {MIN_PRACTICE_TRADES} finished paper or demo trades first (you have {n}).")
+
+    if body.daily_loss_limit_pct is not None and body.weekly_loss_limit_pct is None and body.daily_loss_limit_pct > s.weekly_loss_limit_pct:
+        raise HTTPException(422, "The daily loss limit can't be bigger than the weekly one.")
+    if body.weekly_loss_limit_pct is not None and body.weekly_loss_limit_pct < (body.daily_loss_limit_pct or s.daily_loss_limit_pct):
+        raise HTTPException(422, "The weekly loss limit can't be smaller than the daily one.")
+
+    for field in ("base_currency", "operating_mode", "experience_level", "answer_style", "risk_per_trade_pct", "daily_loss_limit_pct",
+                  "weekly_loss_limit_pct", "monthly_review_pct", "max_positions", "leverage_enabled"):
         value = getattr(body, field)
         if value is not None:
             changes[field] = value
@@ -115,6 +135,12 @@ def update_settings(body: SettingsIn, request: Request, user: User = Depends(get
             changes["full_name"] = name
 
     if changes:
-        audit.record(db, "settings.updated", "settings", user.id, {"changed": sorted(changes)}, client_ip(request))
+        audit.record(db, "settings.updated", "settings", user.id, {"changed": sorted(changes),
+                     "risk_values": {k: v for k, v in changes.items() if k in ("risk_per_trade_pct", "daily_loss_limit_pct",
+                                     "weekly_loss_limit_pct", "monthly_review_pct", "max_positions", "leverage_enabled")}}, client_ip(request))
+        risk_keys = [k for k in changes if k not in ("full_name", "timezone", "base_currency", "experience_level", "answer_style")]
+        if risk_keys:
+            from app.trading import journal
+            journal.write(db, user.id, "settings", "You changed: " + ", ".join(f"{k.replace('_', ' ')} → {changes[k]}" for k in risk_keys) + ".")
     db.commit()
     return _out(user, s)

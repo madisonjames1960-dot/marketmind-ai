@@ -20,7 +20,13 @@ class _Client:
     def __init__(self, http: httpx.Client, key: str, secret: str):
         self.http, self.key, self.secret = http, key, secret
 
-    def get(self, base: str, path: str, params: dict | None = None, signed: bool = True):
+    def post(self, base: str, path: str, params: dict) -> dict:
+        return self.get(base, path, params, method="POST")
+
+    def delete(self, base: str, path: str, params: dict) -> dict:
+        return self.get(base, path, params, method="DELETE")
+
+    def get(self, base: str, path: str, params: dict | None = None, signed: bool = True, method: str = "GET"):
         p = dict(params or {})
         headers = {}
         if signed:
@@ -31,7 +37,7 @@ class _Client:
             headers["X-MBX-APIKEY"] = self.key
         else:
             url = f"{base}{path}" + (f"?{urlencode(p)}" if p else "")
-        r = self.http.get(url, headers=headers)
+        r = self.http.request(method, url, headers=headers)
         if r.status_code == 451 or r.status_code == 403 and "cloudfront" in r.text.lower():
             raise BrokerError("region_blocked", "Binance refused this server's location.")
         try:
@@ -44,7 +50,7 @@ class _Client:
             if code in (-2014, -2015, -1022, -2008):
                 raise BrokerError("bad_key", "Binance did not accept this key. Check you copied the API key and secret "
                                   "correctly, and that it is a " + ("Demo Trading" if "demo" in base or "testnet" in base else "live") + " key.")
-            raise BrokerError("broker_error", f"Binance error {code}: {msg[:160]}")
+            raise BrokerError("broker_error", f"Binance error {code}: {msg[:160]}", code)
         return data
 
 
@@ -134,6 +140,15 @@ def read(creds: dict, environment: str, include_trades: bool = True) -> dict:
                 out["open_orders"].append({"id": str(o["orderId"]), "symbol": o["symbol"], "side": o["side"].lower(),
                                            "type": typ.lower(), "quantity": f(o.get("origQty")), "price": f(o.get("price")) or None,
                                            "stop_price": f(o.get("stopPrice")) or None, "created_at": iso_ms(o.get("time")), "wallet": "futures"})
+            try:  # stop orders placed through Binance's newer "algo" service
+                for o in c.get(fut, "/fapi/v1/openAlgoOrders"):
+                    typ = o.get("orderType") or o.get("type") or ""
+                    if typ in ("STOP_MARKET", "STOP"):
+                        stops[o["symbol"]] = f(o.get("triggerPrice"))
+                    elif typ in ("TAKE_PROFIT_MARKET", "TAKE_PROFIT"):
+                        takes[o["symbol"]] = f(o.get("triggerPrice"))
+            except BrokerError:
+                pass
             for p in fa.get("positions", []):
                 amt = f(p.get("positionAmt"), 0.0)
                 if not amt:

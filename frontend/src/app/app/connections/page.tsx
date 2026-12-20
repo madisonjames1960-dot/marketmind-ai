@@ -367,7 +367,7 @@ export default function ConnectionsPage() {
       <div className="flex gap-3 rounded-2xl border border-up/25 bg-up/5 p-4 text-sm">
         <ShieldCheck className="h-5 w-5 shrink-0 text-up" />
         <ul className="space-y-1 text-muted">
-          <li><b className="text-text">Read-only.</b> MarketMind reads balances, positions and history. It cannot place trades yet.</li>
+          <li><b className="text-text">Read-only until you say so.</b> MarketMind reads balances, positions and history. Trading is switched on per account in the Risk Centre, and every trade carries a stop-loss at the broker.</li>
           <li><b className="text-text">No withdrawals, ever.</b> Keys that can withdraw money are refused and deleted.</li>
           <li><b className="text-text">Your broker is the source of truth.</b> If numbers differ, the broker&apos;s figures win.</li>
         </ul>

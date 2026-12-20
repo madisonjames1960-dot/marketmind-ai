@@ -1,5 +1,5 @@
 import {
-  BookOpen, Bot, BriefcaseBusiness, CalendarRange, CandlestickChart, FlaskConical, Globe2, LayoutDashboard, Link2,
+  Activity, BookOpen, Bot, BriefcaseBusiness, CalendarRange, CandlestickChart, FlaskConical, Globe2, LayoutDashboard, Link2,
   type LucideIcon, NotebookPen, Settings, ShieldHalf,
 } from "lucide-react";
 
@@ -22,6 +22,8 @@ export const NAV: NavItem[] = [
     blurb: "Test your Academy strategies on past prices with real fees, spreads and slippage. Unseen-data, walk-forward and Monte Carlo checks catch strategies that only look good on paper." },
   { key: "academy", label: "Academy", href: "/app/academy", icon: BookOpen, phase: 4,
     blurb: "Add YouTube links, PDFs, notes and data files. MarketMind writes study notes, pulls out strategies and makes your library searchable — never straight into trading." },
+  { key: "performance", label: "Performance", href: "/app/performance", icon: Activity, phase: 8,
+    blurb: "How often weekly picks, AI ideas and strategy signals were right, and whether your strategies still match their tests." },
   { key: "risk", label: "Risk Centre", href: "/app/risk", icon: ShieldHalf, phase: 7,
     blurb: "Loss limits, exposure, drawdown and the emergency stop. Runs without any AI, so it keeps working if the AI is down." },
   { key: "journal", label: "Journal", href: "/app/journal", icon: NotebookPen, phase: 7,
@@ -29,4 +31,4 @@ export const NAV: NavItem[] = [
   { key: "settings", label: "Settings", href: "/app/settings", icon: Settings, phase: 1, blurb: "Your profile, timezone, currency and AI answer style." },
 ];
 
-export const CURRENT_PHASE = 6;
+export const CURRENT_PHASE = 8;

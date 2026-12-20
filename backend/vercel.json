@@ -1,10 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "index.py": { "maxDuration": 300 }
+    "index.py": {
+      "maxDuration": 300
+    }
   },
   "crons": [
-    { "path": "/api/cron/intelligence", "schedule": "0 6 * * *" },
-    { "path": "/api/cron/intelligence?final=1", "schedule": "20 6 * * *" }
+    {
+      "path": "/api/cron/intelligence",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/intelligence?final=1",
+      "schedule": "20 6 * * *"
+    },
+    {
+      "path": "/api/cron/trading",
+      "schedule": "40 6 * * *"
+    }
   ]
 }

@@ -40,6 +40,8 @@ def clean():
 @pytest.fixture
 def gw(monkeypatch):
     """Wire the main app to the real gateway code (in-process) with fake exchange readers."""
+    monkeypatch.setenv("GATEWAY_PRIVATE_KEY", base64.b64encode(bytes(SK)).decode())
+    monkeypatch.setenv("GATEWAY_SECRET", SECRET)
     s = get_settings()
     monkeypatch.setattr(s, "gateway_url", "https://gw.test")
     monkeypatch.setattr(s, "gateway_secret", SECRET)
@@ -311,7 +313,7 @@ def test_ai_tools_read_real_portfolio_without_secrets(logged_in, gw):
         s = run_tool(ctx, "sync_my_accounts", {})
         assert s["synced"][0]["ok"] and len(gw["calls"]) == 2
         st = run_tool(ctx, "get_platform_status", {})
-        assert st["connected_broker_accounts"] == 1 and st["current_phase"] == 6
+        assert st["connected_broker_accounts"] == 1 and st["current_phase"] >= 6
 
 
 def test_gateway_check_proves_the_path_with_a_fake_key(logged_in, gw, monkeypatch):

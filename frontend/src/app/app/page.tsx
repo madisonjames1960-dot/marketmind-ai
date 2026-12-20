@@ -137,7 +137,7 @@ export default function Overview() {
                 <div key={String(k)} className="rounded-lg bg-panel-2 px-3 py-2"><dt className="text-xs text-faint">{k}</dt><dd className="num mt-0.5">{v}</dd></div>
               ))}
             </dl>
-            <p className="mt-3 text-xs text-faint">Leverage {d.risk.leverage_enabled ? "on" : "off"}. Enforced by the risk engine (Phase 7).</p>
+            <p className="mt-3 text-xs text-faint">Leverage {d.risk.leverage_enabled ? "on" : "off"}. Enforced by the risk engine on every trade.</p>
           </Card>
 
           <Card title="Positions & orders" icon={Link2}>
@@ -148,7 +148,7 @@ export default function Overview() {
             </div>
             {d.positions.without_stop > 0
               ? <p className="mt-4 text-xs text-warn">{d.positions.without_stop} position(s) have no stop-loss at the broker.</p>
-              : <p className="mt-4 text-xs text-faint">{d.accounts.connected ? "Straight from your brokers. MarketMind cannot trade yet." : "Real numbers from your broker appear once accounts are connected."}</p>}
+              : <p className="mt-4 text-xs text-faint">{d.accounts.connected ? "Straight from your brokers." : "Real numbers from your broker appear once accounts are connected."}</p>}
           </Card>
 
           <Card title="System health" icon={Activity}>

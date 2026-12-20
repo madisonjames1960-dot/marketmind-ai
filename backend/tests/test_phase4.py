@@ -414,7 +414,7 @@ def test_retry_redoes_notes_without_reading_again(logged_in, fake):
 
 
 def test_ai_tools_search_the_library_and_cite_it(logged_in, fake):
-    assert len(TOOLS) == 24
+    assert len(TOOLS) == 28
     with SessionLocal() as db:
         u = db.query(User).one()
         ctx = ToolContext(db=db, user=u)

@@ -10,10 +10,11 @@ STABLES = {"USDT", "USDC", "FDUSD", "BUSD", "TUSD", "DAI", "USD"}
 class BrokerError(Exception):
     """A clean message that is safe to show the user (never contains keys)."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, broker_code=None):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.broker_code = broker_code
 
 
 def f(v, default=None):
@@ -45,3 +46,16 @@ def empty_result(currency: str) -> dict:
     return {"account_ref": None, "currency": currency, "permissions": {}, "equity": None, "available": None,
             "margin_used": None, "unrealized_pl": None, "balances": [], "positions": [], "open_orders": [],
             "trades": [], "sections_failed": []}
+
+
+def floor_step(value: float, step: float) -> float:
+    """Round DOWN to the exchange's size step (rounding down can only lower the risk)."""
+    if step <= 0:
+        return value
+    n = int(value / step + 1e-9)
+    decimals = max(0, -int(f"{step:e}".split("e")[1]))
+    return round(n * step, decimals + 2)
+
+
+def fmt(v: float) -> str:
+    return f"{v:.10f}".rstrip("0").rstrip(".")

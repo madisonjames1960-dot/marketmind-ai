@@ -84,7 +84,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Mobile top bar */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-soft bg-ink/90 px-4 backdrop-blur lg:hidden">
           <Link href="/app"><Logo size={24} /></Link>
-          <div className="flex items-center gap-1"><span className="rounded-full border border-up/30 bg-up/10 px-2.5 py-1 text-[11px] text-up">Research mode</span><Bell /></div>
+          <div className="flex items-center gap-1"><ModeChip /><Bell /></div>
         </header>
 
         <main className="min-w-0 pb-24 lg:pb-0">{children}</main>
@@ -128,4 +128,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
     </UserCtx.Provider>
   );
+}
+
+function ModeChip() {
+  const path = usePathname();
+  const [m, setM] = useState<{ mode: string; paused: boolean } | null>(null);
+  useEffect(() => {
+    api<{ operating_mode: string }>("/settings").then((s) => setM((old) => ({ mode: s.operating_mode, paused: old?.paused ?? false }))).catch(() => {});
+  }, [path]);
+  if (!m) return null;
+  const label = { research: "Research mode", paper: "Paper mode", approval: "Approval mode", autonomous: "Autonomous" }[m.mode] ?? m.mode;
+  const tone = m.mode === "research" ? "border-up/30 bg-up/10 text-up" : "border-accent/40 bg-accent/10 text-accent";
+  return <Link href="/app/settings" className={`rounded-full border px-2.5 py-1 text-[11px] ${tone}`}>{label}</Link>;
 }

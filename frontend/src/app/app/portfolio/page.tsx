@@ -89,7 +89,7 @@ export default function PortfolioPage() {
 
       <section className="rounded-2xl border border-line bg-panel p-4 sm:p-5">
         <h2 className="font-semibold">Open positions <span className="text-sm font-normal text-faint">({p.positions.length})</span></h2>
-        <p className="mt-0.5 text-xs text-faint">All opened outside MarketMind — it cannot trade yet. A missing stop-loss is shown in orange.</p>
+        <p className="mt-0.5 text-xs text-faint">Everything open at your brokers, including trades you placed yourself. A missing stop-loss is shown in orange.</p>
         {p.positions.length === 0 ? <p className="mt-3 text-sm text-muted">No open positions.</p> : (
           <>
             <ul className="mt-3 space-y-2 md:hidden">

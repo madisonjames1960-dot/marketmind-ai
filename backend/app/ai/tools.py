@@ -26,7 +26,7 @@ from app.research import sources as research
 from app.core.config import get_settings
 from app.models import AIConversation, AIMessage, User
 
-CURRENT_PHASE = 6
+CURRENT_PHASE = 8
 
 # Tests set this to a fake transport so no real internet is used.
 HTTP_TRANSPORT: httpx.BaseTransport | None = None
@@ -65,7 +65,7 @@ def get_platform_status(ctx: ToolContext, args: dict) -> dict:
     return {
         "current_phase": CURRENT_PHASE,
         "operating_mode": ctx.user.settings.operating_mode,
-        "live_trading_enabled": False,
+        "live_trading_enabled": _live_on(ctx),
         "connected_broker_accounts": _account_count(ctx),
         "broker_connections": "live: Binance, Bybit and OKX (read-only keys, through the Frankfurt gateway), MetaTrader 5 "
                               "(through the free connector on the user's PC) and a paper account. MarketMind cannot place "
@@ -85,7 +85,9 @@ def get_platform_status(ctx: ToolContext, args: dict) -> dict:
                    ("" if s.gemini_api_key else " (notes and meaning search need GEMINI_API_KEY; word search works without it)"),
         "academy_file_store": "connected (private Vercel Blob)" if s.blob_read_write_token else "not connected (files up to 4 MB still work; their originals aren't kept)",
         "strategy_lab": "live: Academy strategies can be tested on past prices with costs, unseen data, walk-forward and Monte Carlo checks (tests run on the Strategy Lab page; read results with list_backtests / get_backtest_result)",
-        "risk_engine": "not built yet (Phase 7). Trading is impossible until it is built and tested.",
+        "risk_engine": "live: plain-code risk engine checks every trade idea; real-money trades always need the user's tap in the app; "
+                       "the AI can only SUGGEST trades (propose_trade) — it cannot approve, send or close anything.",
+        "performance_tracking": "live: weekly picks, AI ideas and strategy signals are checked against later prices; strategy health vs the Lab.",
         "checked_at": _now(),
     }
 
@@ -99,6 +101,12 @@ def get_my_settings(ctx: ToolContext, args: dict) -> dict:
                         "weekly_loss_limit_pct": st.weekly_loss_limit_pct, "monthly_drawdown_review_pct": st.monthly_review_pct,
                         "max_concurrent_positions": st.max_positions, "leverage_enabled": st.leverage_enabled},
     }
+
+
+def _live_on(ctx: ToolContext) -> bool:
+    from app.models import ConnectedAccount
+    return ctx.db.query(ConnectedAccount).filter(ConnectedAccount.user_id == ctx.user.id,
+                                                 ConnectedAccount.access_mode == "live_trading").count() > 0
 
 
 def _account_count(ctx: ToolContext) -> int:
@@ -142,11 +150,19 @@ def get_trade_records(ctx: ToolContext, args: dict) -> dict:
     for t, _ in rows:
         if t.kind == "trade" and t.realized_pl is not None:
             realised[t.pl_currency or "?"] = round(realised.get(t.pl_currency or "?", 0.0) + t.realized_pl, 2)
-    return {"data_available": bool(trades), "trades": trades, "realised_pl_in_these_rows": realised,
-            "rejected_proposals": [],
+    from app.models import TradePosition, TradeProposal
+    mm = ctx.db.query(TradePosition).filter(TradePosition.user_id == ctx.user.id).order_by(TradePosition.opened_at.desc()).limit(30).all()
+    blocked = ctx.db.query(TradeProposal).filter(TradeProposal.user_id == ctx.user.id, TradeProposal.status.in_(("rejected", "cancelled", "expired"))) \
+        .order_by(TradeProposal.created_at.desc()).limit(15).all()
+    return {"data_available": bool(trades or mm or blocked), "trades": trades, "realised_pl_in_these_rows": realised,
+            "marketmind_positions": [{"symbol": p.symbol, "side": p.side, "status": p.status, "entry": p.entry_price, "stop": p.stop_loss,
+                                      "target": p.take_profit, "exit": p.exit_price, "result": p.pnl, "currency": p.currency,
+                                      "close_reason": p.close_reason, "opened": p.opened_at.isoformat()} for p in mm],
+            "rejected_proposals": [{"symbol": p.symbol, "side": p.side, "status": p.status, "why": (p.risk_check or {}).get("failed") or p.decided_by,
+                                    "when": p.created_at.isoformat()} for p in blocked],
             "note": ("Broker history copied from connected accounts (recent fills only — exchanges limit how far back keys can read). "
-                     "Deposits and withdrawals are listed separately and are never profit. MarketMind's own trade journal and "
-                     "rejected proposals arrive in Phase 7.") if trades else
+                     "Deposits and withdrawals are listed separately and are never profit. marketmind_positions are trades MarketMind "
+                     "placed; rejected_proposals shows ideas the risk engine or the user stopped, and why.") if trades else
                     "No broker history yet. Connect an account on the Connections page, then sync."}
 
 
@@ -535,6 +551,64 @@ def update_my_preferences(ctx: ToolContext, args: dict) -> dict:
     return {"updated": changed}
 
 
+def propose_trade(ctx: ToolContext, args: dict) -> dict:
+    """The AI may only SUGGEST. The risk engine checks it; the user must approve it in the app (Trading page).
+    automatic is always False here, so even Fully Autonomous mode waits for the user."""
+    from app.trading import service as T
+    try:
+        acct_id = uuid.UUID(str(args.get("account_id")))
+    except ValueError:
+        return {"created": False, "error": "account_id must be one of the ids from get_portfolio / get_risk_status."}
+    try:
+        conf = int(args["confidence"]) if args.get("confidence") is not None else None
+        p = T.propose(ctx.db, ctx.user, acct_id, str(args.get("symbol", "")).upper(), args.get("side"), float(args["stop_loss"]),
+                      float(args["take_profit"]), args.get("risk_pct"), "ai", str(args.get("reason", ""))[:1000],
+                      confidence=max(0, min(100, conf)) if conf is not None else None, automatic=False)
+    except T.TradingError as e:
+        ctx.db.rollback()
+        return {"created": False, "error": e.message}
+    except (KeyError, TypeError, ValueError):
+        ctx.db.rollback()
+        return {"created": False, "error": "Needs account_id, symbol, side (buy/sell), stop_loss, take_profit."}
+    audit.record(ctx.db, "ai_trade_idea", "ai", ctx.user.id, {"proposal_id": str(p.id), "status": p.status}, ctx.ip)
+    ctx.db.commit()
+    return {"created": True, "status": p.status, "proposal_id": str(p.id), "entry_price": p.entry_price,
+            "failed_checks": (p.risk_check or {}).get("failed", []),
+            "note": ("Blocked by the risk engine — nothing was sent. Tell the user which checks failed." if p.status == "rejected" else
+                     "Waiting for the user to approve or decline on the Trading page within 15 minutes. You cannot approve it.")}
+
+
+def get_risk_status(ctx: ToolContext, args: dict) -> dict:
+    from app.risk import engine
+    from app.trading import readiness, service as T
+    st = T.settings_of(ctx.db, ctx.user.id)
+    from app.models import ConnectedAccount
+    accts = ctx.db.query(ConnectedAccount).filter(ConnectedAccount.user_id == ctx.user.id).all()
+    return {"mode": st.operating_mode, "emergency_stop_on": st.trading_paused, "reason": st.paused_reason,
+            "losses_usd": T.losses(ctx.db, ctx.user.id, st),
+            "limits": {"risk_per_trade_pct": st.risk_per_trade_pct, "daily_loss_limit_pct": st.daily_loss_limit_pct,
+                       "weekly_loss_limit_pct": st.weekly_loss_limit_pct, "max_positions": st.max_positions,
+                       "real_money_max_risk_usd": st.live_max_risk_usd, "real_money_daily_loss_usd": st.live_daily_loss_usd},
+            "pc_watcher_online": bool(st.watchdog_seen_at and (T.utcnow() - st.watchdog_seen_at).total_seconds() <= engine.MAX_WATCHDOG_AGE_S),
+            "practice_trades_done": readiness.practice_trades(ctx.db, ctx.user.id),
+            "accounts": [{"account_id": str(a.id), "label": a.label, "broker": a.provider, "type": a.environment,
+                          "trading": a.access_mode} for a in accts],
+            "risk_engine_self_test_ok": all(t["passed"] for t in engine.self_test())}
+
+
+def get_journal(ctx: ToolContext, args: dict) -> dict:
+    from app.models import JournalEntry
+    n = max(1, min(int(args.get("limit") or 30), 100))
+    rows = ctx.db.query(JournalEntry).filter(JournalEntry.user_id == ctx.user.id).order_by(JournalEntry.id.desc()).limit(n).all()
+    return {"entries": [{"kind": e.kind, "message": e.message, "time": e.created_at.isoformat()} for e in rows],
+            "note": "The journal can't be edited. Quote it as it is."}
+
+
+def get_performance(ctx: ToolContext, args: dict) -> dict:
+    from app.performance import tracker
+    return {"accuracy": tracker.accuracy(ctx.db, ctx.user.id), "strategy_health": tracker.strategy_health(ctx.db, ctx.user.id, auto_switch_off=False)}
+
+
 TOOLS: list[Tool] = [
     Tool("get_platform_status", "What MarketMind can and cannot do right now: phase, connected data sources, broker accounts, live-trading state.",
          "read", {"type": "object", "properties": {}}, get_platform_status),
@@ -544,6 +618,19 @@ TOOLS: list[Tool] = [
          "read", {"type": "object", "properties": {}}, get_portfolio),
     Tool("get_trade_records", "Trade history copied from connected brokers (fills, realised profit/loss, fees, deposits). Optional symbol filter.",
          "read", {"type": "object", "properties": {"symbol": {"type": "string"}, "limit": {"type": "integer"}}}, get_trade_records),
+    Tool("propose_trade", "SUGGEST a trade (market order) on one of the user's accounts with a stop-loss and a target. The risk engine "
+         "checks it and the USER must approve it in the app. You can never approve, send or close trades. Use only when the user asks "
+         "for a trade idea; include your honest confidence (0-100).",
+         "workflow", {"type": "object", "properties": {"account_id": {"type": "string"}, "symbol": {"type": "string"},
+                      "side": {"type": "string", "enum": ["buy", "sell"]}, "stop_loss": {"type": "number"}, "take_profit": {"type": "number"},
+                      "risk_pct": {"type": "number"}, "confidence": {"type": "integer"}, "reason": {"type": "string"}},
+                      "required": ["account_id", "symbol", "side", "stop_loss", "take_profit", "reason"]}, propose_trade),
+    Tool("get_risk_status", "Risk Centre: mode, emergency stop, today's and this week's losses vs limits, real-money caps, PC watcher, accounts and whether trading is on.",
+         "read", {"type": "object", "properties": {}}, get_risk_status),
+    Tool("get_journal", "The trade journal: every idea, risk decision, approval, order, fill and close (cannot be edited).",
+         "read", {"type": "object", "properties": {"limit": {"type": "integer"}}}, get_journal),
+    Tool("get_performance", "How often weekly picks, AI ideas and strategy signals were right, confidence calibration, and strategy health vs the Lab.",
+         "read", {"type": "object", "properties": {}}, get_performance),
     Tool("sync_my_accounts", "Refresh the user's exchange accounts now (read-only: balances, positions, orders). Cannot trade.",
          "workflow", {"type": "object", "properties": {}}, sync_my_accounts),
     Tool("search_my_chats", "Search the user's earlier MarketMind conversations by keyword.",

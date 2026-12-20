@@ -1,5 +1,6 @@
 """Bybit (V5, Unified account) — read only. Only GET requests."""
 import hashlib
+import json
 import hmac
 from urllib.parse import urlencode
 
@@ -14,12 +15,21 @@ class _Client:
     def __init__(self, http: httpx.Client, base: str, key: str, secret: str):
         self.http, self.base, self.key, self.secret = http, base, key, secret
 
-    def get(self, path: str, params: dict | None = None):
-        q = urlencode(params or {})
+    def post(self, path: str, body: dict, ok_codes: tuple = ()):
+        return self.get(path, body, method="POST", ok_codes=ok_codes)
+
+    def get(self, path: str, params: dict | None = None, method: str = "GET", ok_codes: tuple = ()):
         ts, rw = str(now_ms()), "10000"
-        sig = hmac.new(self.secret.encode(), (ts + self.key + rw + q).encode(), hashlib.sha256).hexdigest()
-        r = self.http.get(f"{self.base}{path}" + (f"?{q}" if q else ""),
-                          headers={"X-BAPI-API-KEY": self.key, "X-BAPI-SIGN": sig, "X-BAPI-TIMESTAMP": ts, "X-BAPI-RECV-WINDOW": rw})
+        h = {"X-BAPI-API-KEY": self.key, "X-BAPI-TIMESTAMP": ts, "X-BAPI-RECV-WINDOW": rw}
+        if method == "POST":
+            payload = json.dumps(params or {}, separators=(",", ":"))
+            h["X-BAPI-SIGN"] = hmac.new(self.secret.encode(), (ts + self.key + rw + payload).encode(), hashlib.sha256).hexdigest()
+            h["Content-Type"] = "application/json"
+            r = self.http.post(f"{self.base}{path}", content=payload, headers=h)
+        else:
+            q = urlencode(params or {})
+            h["X-BAPI-SIGN"] = hmac.new(self.secret.encode(), (ts + self.key + rw + q).encode(), hashlib.sha256).hexdigest()
+            r = self.http.get(f"{self.base}{path}" + (f"?{q}" if q else ""), headers=h)
         if r.status_code == 403:
             raise BrokerError("region_blocked", "Bybit refused this server's location.")
         try:
@@ -30,8 +40,8 @@ class _Client:
         if rc in (10003, 10004, 33004, 10005) or r.status_code == 401:
             raise BrokerError("bad_key", "Bybit did not accept this key. Check the API key and secret, and that it matches "
                               "the account type you picked (demo or live).")
-        if rc != 0:
-            raise BrokerError("broker_error", f"Bybit error {rc}: {str(data.get('retMsg'))[:160]}")
+        if rc != 0 and rc not in ok_codes:
+            raise BrokerError("broker_error", f"Bybit error {rc}: {str(data.get('retMsg'))[:160]}", rc)
         return data.get("result") or {}
 
 

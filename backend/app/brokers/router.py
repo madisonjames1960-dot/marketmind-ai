@@ -15,6 +15,7 @@ from app.brokers import gateway, portfolio, service
 from app.brokers.service import ConnectError
 from app.core import audit
 from app.core.db import get_db
+from app.core.logging import log
 from app.models import BrokerTrade, ConnectedAccount, EncryptedCredential, User
 
 router = APIRouter(tags=["connections"])
@@ -254,10 +255,12 @@ class MT5Deal(BaseModel):
     fee: float = 0.0
     profit: float = 0.0
     time: int
+    position_id: int | None = None
 
 
 class MT5Push(BaseModel):
     connector_version: str = Field("", max_length=20)
+    trading_enabled: bool = False  # the user's own switch in connector_config.json
     account: MT5Account
     positions: list[MT5Position] = Field(default_factory=list, max_length=500)
     orders: list[MT5Order] = Field(default_factory=list, max_length=500)
@@ -279,5 +282,51 @@ def mt5_push(body: MT5Push, request: Request, db: Session = Depends(get_db)):
         _fail(e)
     if first:
         audit.record(db, "mt5_connector_first_contact", "broker", acct.user_id, {"account_id": str(acct.id)}, client_ip(request))
+    from app.trading import agent, service as trading
+    trading.watchdog_checkin(db, acct.user_id)
+    if result.get("ok"):
+        trading.monitor(db, acct.user_id)
+        try:  # tested strategies that are switched on look for new signals (rate-limited per strategy)
+            from app.models import User as _User
+            from app.trading import signals
+            with db.begin_nested():
+                signals.scan(db, db.get(_User, acct.user_id))
+        except Exception:
+            log.exception("strategy scan during PC check-in failed")
+        result["work"] = agent.work_for(db, acct, body.trading_enabled)
     db.commit()
     return result
+
+
+class MT5Result(BaseModel):
+    client_order_id: str = Field(max_length=40)
+    ok: bool
+    error: str | None = Field(None, max_length=500)
+    ticket: int | None = None
+    broker_symbol: str | None = Field(None, max_length=40)
+    volume: float | None = None
+    units: float | None = None
+    price: float | None = None
+    sl: float | None = None
+    sl_confirmed: bool = False
+    closed_for_safety: bool = False
+    risk_money: float | None = None
+    profit: float | None = None
+
+
+def _connector_account(request: Request, db: Session) -> ConnectedAccount:
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    acct = service.mt5_account_by_token(db, token)
+    if not acct or acct.provider != "mt5":
+        raise HTTPException(401, "Connector code not recognised. Copy a new code from the Connections page.")
+    return acct
+
+
+@router.post("/connector/mt5/result")
+def mt5_result(body: MT5Result, request: Request, db: Session = Depends(get_db)):
+    from app.trading import agent
+    acct = _connector_account(request, db)
+    out = agent.record_result(db, acct, body.model_dump())
+    db.commit()
+    return out

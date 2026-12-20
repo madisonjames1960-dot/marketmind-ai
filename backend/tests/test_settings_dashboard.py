@@ -22,11 +22,14 @@ def test_bad_timezone_rejected(logged_in):
     assert logged_in.patch("/api/settings", json={"timezone": "Mars/Base"}).status_code == 422
 
 
-def test_trading_modes_locked(logged_in):
-    for mode in ("paper", "approval", "autonomous"):
-        r = logged_in.patch("/api/settings", json={"operating_mode": mode})
-        assert r.status_code == 403 and "locked" in r.json()["detail"]
+def test_trading_modes(logged_in):
+    # Phase 7: paper and approval modes are open; Fully Autonomous needs 5 finished practice trades first.
     assert logged_in.get("/api/settings").json()["operating_mode"] == "research"
+    for mode in ("paper", "approval"):
+        assert logged_in.patch("/api/settings", json={"operating_mode": mode}).status_code == 200
+    r = logged_in.patch("/api/settings", json={"operating_mode": "autonomous"})
+    assert r.status_code == 403 and "practice" in r.json()["detail"].lower() or "finished" in r.json()["detail"]
+    assert logged_in.get("/api/settings").json()["operating_mode"] == "approval"
 
 
 def test_settings_need_login(client):

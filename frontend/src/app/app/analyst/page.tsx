@@ -6,7 +6,7 @@ import { Markdown } from "@/components/Markdown";
 import { api, type Conversation, type Message } from "@/lib/api";
 
 const TOOL_LABELS: Record<string, string> = {
-  get_platform_status: "Platform status", get_my_settings: "Your settings", get_portfolio: "Portfolio", get_trade_records: "Trade history", sync_my_accounts: "Refreshed accounts",
+  get_platform_status: "Platform status", get_my_settings: "Your settings", get_portfolio: "Portfolio", get_trade_records: "Trade history", sync_my_accounts: "Refreshed accounts", propose_trade: "Trade idea (needs your approval)", get_risk_status: "Risk status", get_journal: "Journal", get_performance: "Performance",
   search_my_chats: "Past chats", get_crypto_price: "Live crypto price", web_search: "Web search",
   list_markets: "Market list", get_market_quote: "Live price", get_price_measurements: "Price measurements",
   compare_markets: "Market comparison", check_meme_token: "Meme coin safety check", search_news: "News",

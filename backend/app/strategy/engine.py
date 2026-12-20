@@ -502,3 +502,30 @@ def run_all(book: indicators.Book, rules: dict, setup: Setup, seed: int, costs_o
         "trades_total": len(trades), "data": {"candles": len(book), "from": book.time[0], "to": book.time[-1],
                                               "tested_from": book.time[first], "warmup_candles": first},
     }
+
+
+def latest_signal(book: indicators.Book, rules: dict, pip: float) -> dict | None:
+    """Live use (Phase 7): does the LAST closed candle give an entry signal? Same rules as the test engine:
+    the stop and target are measured from that candle's close."""
+    i = len(book) - 1
+    if i < R.warmup(rules):
+        return None
+    el, es = _compile_group(book, rules.get("entry_long")), _compile_group(book, rules.get("entry_short"))
+    buy, sell = bool(el and el(i)), bool(es and es(i))
+    if buy == sell:
+        return None
+    side = 1 if buy else -1
+    price = book.close[i]
+    dist = _distance(book, rules["stop"], i, price, pip, side)
+    if not dist or dist <= 0:
+        return None
+    t = rules["target"]
+    if t["type"] == "r_multiple":
+        target = price + side * dist * t["value"]
+    elif t["type"] == "none":
+        target = None
+    else:
+        td = _distance(book, t, i, price, pip, side)
+        target = price + side * td if td and td > 0 else None
+    return {"side": "buy" if side > 0 else "sell", "time": book.time[i], "price": price, "stop": price - side * dist,
+            "target": target, "stop_distance": dist}

@@ -68,8 +68,8 @@ def create_account(db: Session, user_id: uuid.UUID, provider: str, label: str, e
     if provider == "paper":
         start = get_settings().paper_start_balance
         acct.status, acct.base_currency, acct.account_ref_masked = "connected", "USD", "PAPER"
-        acct.permissions = {"read": True, "trade": False, "withdraw": False}
-        acct.capabilities = {"read": True, "place_orders": False, "paper_orders": "Phase 7"}
+        acct.permissions = {"read": True, "trade": True, "withdraw": False}
+        acct.capabilities = {"read": True, "place_orders": True, "paper_cash": start}
         _store_snapshot(db, acct, _paper_data(start), "paper")
     elif provider == "mt5":
         token = new_connector_token(db, acct)
@@ -85,7 +85,11 @@ def _paper_data(balance: float) -> dict:
 def reset_paper(db: Session, acct: ConnectedAccount, balance: float) -> None:
     if acct.provider != "paper":
         raise ConnectError("Only paper accounts can be reset.")
+    from app.models import TradePosition
+    for p in db.query(TradePosition).filter(TradePosition.account_id == acct.id, TradePosition.status != "closed"):
+        p.status, p.closed_at, p.close_reason, p.pnl, p.exit_price = "closed", utcnow(), "paper reset", 0.0, p.entry_price
     db.query(BrokerTrade).filter(BrokerTrade.account_id == acct.id).delete()
+    acct.capabilities = {**(acct.capabilities or {}), "paper_cash": balance}
     _store_snapshot(db, acct, _paper_data(balance), "paper_reset")
 
 
@@ -168,6 +172,8 @@ def sync(db: Session, acct: ConnectedAccount, force: bool = False) -> dict:
                               "Create a new key without withdrawals."
         return {"ok": False, "message": acct.last_error}
     _apply(db, acct, answer["data"], "gateway")
+    from app.trading.service import reconcile_broker_positions
+    reconcile_broker_positions(db, acct)
     return {"ok": True, "message": "Synced."}
 
 
@@ -220,6 +226,7 @@ def _when(v) -> datetime | None:
 
 
 def latest_snapshot(db: Session, account_id: uuid.UUID) -> PortfolioSnapshot | None:
+    db.flush()  # the session does not flush by itself: read what was just written
     return db.scalar(select(PortfolioSnapshot).where(PortfolioSnapshot.account_id == account_id)
                      .order_by(PortfolioSnapshot.taken_at.desc(), PortfolioSnapshot.id.desc()).limit(1))
 
@@ -312,7 +319,7 @@ def mt5_push(db: Session, acct: ConnectedAccount, p: dict) -> dict:
         elif d["type"] in (0, 1) and d["symbol"]:
             closing = d.get("entry") in (1, 2, 3)
             fee = (d.get("commission") or 0.0) + (d.get("fee") or 0.0)
-            trades.append({"id": f"deal-{d['ticket']}", "symbol": d["symbol"], "side": "buy" if d["type"] == 0 else "sell",
+            trades.append({"id": f"deal-{d['ticket']}-p{d.get('position_id') or 0}", "symbol": d["symbol"], "side": "buy" if d["type"] == 0 else "sell",
                            "quantity": d["volume"], "price": d["price"], "fee": round(-fee, 2) if fee else None,
                            "fee_currency": a["currency"],
                            "realized_pl": round(d["profit"] + (d.get("swap") or 0.0), 2) if closing else None,
@@ -325,6 +332,8 @@ def mt5_push(db: Session, acct: ConnectedAccount, p: dict) -> dict:
     acct.capabilities = {**(acct.capabilities or {}), "server": a.get("server", "")[:60], "company": a.get("company", "")[:60],
                          "leverage": a.get("leverage"), "connector_version": p.get("connector_version")}
     _apply(db, acct, data, "mt5_connector")
+    from app.trading.service import reconcile_broker_positions
+    reconcile_broker_positions(db, acct)
     return {"ok": True}
 
 

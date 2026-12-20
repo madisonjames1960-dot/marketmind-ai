@@ -49,7 +49,7 @@ export function money(v: number | null | undefined, cur = "USD", digits = 2): st
 export function price(v: number | null | undefined): string {
   if (v === null || v === undefined) return "—";
   const a = Math.abs(v);
-  const d = a >= 1000 ? 2 : a >= 10 ? 3 : a >= 1 ? 4 : 6;
+  const d = a >= 1000 ? 2 : a >= 10 ? 3 : a >= 1 ? 5 : 6;
   return v.toLocaleString(undefined, { maximumFractionDigits: d });
 }
 

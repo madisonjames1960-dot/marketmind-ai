@@ -15,6 +15,9 @@ from app.market.router import router as market_router
 from app.intelligence.router import router as intelligence_router
 from app.academy.router import router as academy_router
 from app.brokers.router import router as brokers_router
+from app.trading.router import router as trading_router
+from app.trading.cron import router as cron_router
+from app.performance.router import router as performance_router
 from app.strategy.router import router as lab_router
 
 setup_logging()
@@ -50,7 +53,7 @@ app.add_middleware(
 )
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-CSRF_EXEMPT = {"/api/connector/mt5/push"}
+CSRF_EXEMPT = {"/api/connector/mt5/push", "/api/connector/mt5/result"}
 
 
 @app.middleware("http")
@@ -95,5 +98,5 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
 
 
-for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router):
+for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router, trading_router, cron_router, performance_router):
     app.include_router(r, prefix="/api")
