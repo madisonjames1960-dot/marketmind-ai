@@ -110,6 +110,12 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - **Still needs the owner:** decide whether to study more markets/timeframes, and whether Forex AI should get the same engine later (ask first).
 - Tests: `test_mind.py` (39).
 
+## AI Analyst speed + Tutor (20 Dec, after Phase 8)
+- Owner said the Analyst took "forever" and asked to ask it anything, tutored simply. Live logs showed ~70 s answers: the configured Gemini model returned 404 (retired), the next one was busy (503) and was retried 3 times with waits, and long "thinking" made each call ~20 s. A busy answer on the second tool round restarted the whole answer on another model. The Market Mind tool was not the cause.
+- Fix in `app/ai/providers.py`: `GeminiProvider._complete` sends each call to the first healthy model; 404 → remembered as retired for 6 h, 429/5xx/timeout → busy for 90 s, and the same call moves to the next model with no wait (tool rounds kept). If every model is busy it waits 2 s once. `reasoning_effort: "low"` (dropped and remembered if a model answers 400). 35 s per call. `reset_model_health()` runs in tests (conftest).
+- Tutor: new agent `tutor` (routing words like "how do i", "what is a", "explain", "beginner"); system prompt has a TEACHING section and an APP GUIDE (where things are, how to place a trade). Analyst page says "Ask anything".
+- Possible next step only if still slow: set `GEMINI_MODEL` on marketmind-api to a model that currently answers (the default `gemini-2.5-flash` returned 404 on 20 Dec; it is now skipped automatically after the first try on each warm server).
+
 ## Known limits and gotchas
 - Academy work only moves forward while an Academy page is open (no background worker on Vercel Hobby). It resumes when the page is opened again.
 - Gemini free tier: YouTube reading is a preview feature (8 h of video/day). Very long videos are read 20 minutes per step, up to 3 hours. Scanned PDFs over 14 MB can't be read by the AI (inline limit). Function responses are limited to ~4.5 MB, so originals can't be downloaded back through the API (they are only kept).
@@ -127,7 +133,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (266 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (269 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site in the cloud browser (the owner's session was open there on 20 Dec), or the owner signs in through the app's secure sign-in form. Only pretend money in live checks.
