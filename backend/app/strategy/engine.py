@@ -356,7 +356,7 @@ def walk_forward(book: indicators.Book, rules: dict, setup: Setup, first: int) -
     total = summary(joined, setup.start_money)
     good = sum(1 for w in windows if w["profitable"])
     return {"windows": windows, "combined": total, "profitable_windows": good, "settings_tried": len(variants),
-            "tuned": [f"{name} {old:g}" for name, old in R.tunable(rules)],
+            "tuned": [f"{R.label_for(name)} {old:g}" for name, old in R.tunable(rules)],
             "passed": total["net_profit"] > 0 and good >= WF_PASS_WINDOWS}
 
 

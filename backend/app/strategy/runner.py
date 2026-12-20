@@ -139,7 +139,7 @@ def step(db: Session, run: BacktestRun) -> dict:
         if rate_note:
             res["warnings"].append(rate_note)
         if s.get("untestable"):
-            res["warnings"].insert(0, "Tested without: " + "; ".join(u["text"] or u["part"] for u in s["untestable"])[:500] + ".")
+            res["warnings"].insert(0, "Tested without: " + "; ".join((u["text"] or u["why"] or u["part"]).rstrip(". ") for u in s["untestable"])[:500] + ".")
         if run.symbol in {m["symbol"] for m in data.testable_markets() if m["asset_class"] in ("crypto", "stock", "etf", "commodity")} \
                 and run.symbol != "XAUUSD" and s["rules"]["direction"] in ("short", "both"):
             res["warnings"].append("Sell (short) trades here assume a broker that allows short selling. Coinbase spot and most share apps don't.")

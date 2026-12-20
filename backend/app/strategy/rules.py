@@ -307,6 +307,12 @@ def tunable(rules: dict, limit: int = 2) -> list[tuple[str, float]]:
     return found[:limit]
 
 
+def label_for(name: str) -> str:
+    """Plain name of a setting the walk-forward test may adjust."""
+    return {"period": "length", "stop.mult": "stop size (× ATR)", "stop.value": "stop size", "target.value": "target size",
+            "target.mult": "target size (× ATR)"}.get(name, name)
+
+
 def _scaled(v: float, f: float, integer: bool) -> float:
     return max(2, int(round(v * f))) if integer else round(v * f, 4)
 
@@ -340,6 +346,6 @@ def variants(rules: dict) -> list[tuple[dict, dict]]:
             r = validate(r)
         except RuleError:
             continue
-        label = {f"{n} {old:g}": new for (n, old), new in combo.items()}
+        label = {f"{label_for(n)} {old:g}": new for (n, old), new in combo.items()}
         out.append((r, label))
     return out

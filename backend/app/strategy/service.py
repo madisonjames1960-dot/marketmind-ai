@@ -45,7 +45,7 @@ def rules_out(r: StrategyRules | None, spec: StrategySpec | None = None) -> dict
             "untestable": r.untestable, "assumptions": r.assumptions, "suggested": r.suggested, "made_by": r.made_by,
             "note": r.note, "confirmed": r.confirmed_at is not None,
             "confirmed_at": r.confirmed_at.isoformat() if r.confirmed_at else None, "created_at": r.created_at.isoformat(),
-            "form_changed_since": stale, "tunable": [f"{n} {v:g}" for n, v in R.tunable(r.rules)] if r.rules else []}
+            "form_changed_since": stale, "tunable": [f"{R.label_for(n)} {v:g}" for n, v in R.tunable(r.rules)] if r.rules else []}
 
 
 def run_summary(run: BacktestRun) -> dict:

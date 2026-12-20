@@ -106,8 +106,8 @@ def test_walk_forward_settings_are_nearby_versions_of_the_rules():
     r = R.validate(EMA_CROSS)
     assert R.tunable(r) == [("period", 10), ("period", 30)]
     v = R.variants(r)
-    assert len(v) == 9 and v[0][1] == {"period 10": 10, "period 30": 30}
-    assert {x[1]["period 10"] for x in v} == {8, 10, 12} and {x[1]["period 30"] for x in v} == {22, 30, 38}
+    assert len(v) == 9 and v[0][1] == {"length 10": 10, "length 30": 30}
+    assert {x[1]["length 10"] for x in v} == {8, 10, 12} and {x[1]["length 30"] for x in v} == {22, 30, 38}
 
 
 # ------------------------------------------------------------------ engine
@@ -551,3 +551,13 @@ def test_busy_ai_moves_to_the_next_model_and_the_academy_waits(monkeypatch):
     with pytest.raises(gemini.GeminiError) as e:
         gemini.generate([{"text": "hi"}], "system")
     assert e.value.kind == "busy"
+
+
+def test_unfinished_candles_are_left_out():
+    from datetime import datetime, timezone, timedelta
+    from app.strategy import data as D
+    now = datetime(2026, 12, 20, 15, 30, tzinfo=timezone.utc)
+    day = [{"t": now.replace(hour=0, minute=0) - timedelta(days=1)}, {"t": now.replace(hour=0, minute=0)}]
+    assert len(D.closed_only(day, "1day", now)) == 1
+    hours = [{"t": now.replace(minute=0) - timedelta(hours=1)}, {"t": now.replace(minute=0)}]
+    assert len(D.closed_only(hours, "1h", now)) == 1

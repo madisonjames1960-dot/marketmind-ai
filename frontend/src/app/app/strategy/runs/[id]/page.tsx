@@ -182,7 +182,7 @@ export default function RunPage() {
               <Stat label="Costs paid" value={money(res.summary.costs_paid)} />
             </div>
             <p className="mt-3 text-xs text-faint">Used: spread {s.spread_pct}% and fees {s.fee_pct}% (in and out together), slippage {s.slippage_pct}% each side{s.overnight_pct ? `, overnight ${s.overnight_pct}% a night` : ", no overnight fee"}.
-              {!s.costs_ok && " These are below normal for this market, so the cost check can't pass."} Smallest trade: {s.min_label.split(",")[0]}{s.min_value !== undefined ? ` (${s.min_value.toLocaleString()})` : ""}. No leverage.</p>
+              {!s.costs_ok && " These are below normal for this market, so the cost check can't pass."} Smallest trade: {s.min_kind === "units" ? `${s.min_value.toLocaleString()} ${s.min_label.includes("ounce") ? "oz" : "units"}` : money(s.min_value)} (usual: {s.min_label}). No leverage.</p>
             {(res.skipped.too_small > 0 || res.skipped.bad_stop > 0) && (
               <p className="mt-2 text-xs text-muted">Skipped: {res.skipped.too_small} too small for the account{res.skipped.bad_stop ? `, ${res.skipped.bad_stop} with the stop-loss on the wrong side` : ""}.</p>
             )}
@@ -193,8 +193,8 @@ export default function RunPage() {
           {d.rules_plain && (
             <Card title="Rules used in this test">
               <RulesView plain={d.rules_plain} />
-              {s.untestable.length > 0 && <p className="mt-3 text-xs text-warn">Tested without: {s.untestable.map((u) => u.text || u.why).join("; ")}.</p>}
-              {s.assumptions.length > 0 && <p className="mt-2 text-xs text-faint">Assumed: {s.assumptions.join("; ")}.</p>}
+              {s.untestable.length > 0 && <p className="mt-3 text-xs text-warn">Tested without: {s.untestable.map((u) => (u.text || u.why).replace(/[.\s]+$/, "")).join("; ")}.</p>}
+              {s.assumptions.length > 0 && <p className="mt-2 text-xs text-faint">Assumed: {s.assumptions.map((a) => a.replace(/[.\s]+$/, "")).join("; ")}.</p>}
             </Card>
           )}
 

@@ -28,6 +28,7 @@ FRESH = timedelta(hours=20)       # downloaded history is reused for this long
 TWELVE_OUTPUT = 5000              # Twelve Data's most candles per request
 TWELVE_INTERVAL = {"1h": "1h", "4h": "4h", "1day": "1day"}
 COINBASE_GRAN = {"1h": 3600, "1day": 86400}
+TF_SPAN = {"1h": timedelta(hours=1), "4h": timedelta(hours=4), "1day": timedelta(days=1)}
 COINBASE_TARGET = {"1h": 10_000, "1day": 3_000}  # about 14 months of hours, about 8 years of days
 COINBASE_PAGE = 300
 COINBASE_CALLS_PER_STEP = 8
@@ -78,6 +79,8 @@ def save(db: Session, symbol: str, tf: str, candles: list[dict]) -> int:
 
 def load(db: Session, symbol: str, tf: str, date_from: str | None = None, date_to: str | None = None) -> list[dict]:
     q = select(PriceHistory).where(PriceHistory.symbol == symbol, PriceHistory.timeframe == tf)
+    if tf in TF_SPAN:  # leave out a candle saved before it finished
+        q = q.where(PriceHistory.t <= datetime.now(timezone.utc) - TF_SPAN[tf])
     if date_from:
         q = q.where(PriceHistory.t >= datetime.fromisoformat(date_from).replace(tzinfo=timezone.utc))
     if date_to:
@@ -91,6 +94,13 @@ def count(db: Session, symbol: str, tf: str) -> int:
 
 
 # ------------------------------------------------------------------ Twelve Data
+
+def closed_only(candles: list[dict], tf: str, now: datetime | None = None) -> list[dict]:
+    """Drops candles that haven't finished yet (today's daily candle, this hour's candle),
+    so a test never uses a price that could still change."""
+    now = now or datetime.now(timezone.utc)
+    return [c for c in candles if c["t"] + TF_SPAN[tf] <= now]
+
 
 def twelvedata_series(data_symbol: str, tf: str, transport=None) -> list[dict]:
     key = sources._twelve_key()
@@ -112,7 +122,7 @@ def twelvedata_series(data_symbol: str, tf: str, transport=None) -> list[dict]:
             continue
         out.append({"t": t, "open": v.get("open"), "high": v.get("high"), "low": v.get("low"), "close": v.get("close"),
                     "volume": sources._f(v.get("volume"))})
-    return out
+    return closed_only(out, tf)
 
 
 # --------------------------------------------------------------------- Coinbase
@@ -131,8 +141,9 @@ def coinbase_page(product: str, gran: int, end: datetime, transport=None) -> lis
     rows = r.json()
     if not isinstance(rows, list):
         raise SourceError("Coinbase returned no history.")
-    return [{"t": datetime.fromtimestamp(row[0], timezone.utc), "low": row[1], "high": row[2], "open": row[3], "close": row[4],
-             "volume": row[5]} for row in rows if isinstance(row, list) and len(row) >= 6]
+    out = [{"t": datetime.fromtimestamp(row[0], timezone.utc), "low": row[1], "high": row[2], "open": row[3], "close": row[4],
+            "volume": row[5]} for row in rows if isinstance(row, list) and len(row) >= 6]
+    return closed_only(out, "1day" if gran == 86400 else "1h")
 
 
 def aggregate_4h(db: Session, symbol: str) -> int:

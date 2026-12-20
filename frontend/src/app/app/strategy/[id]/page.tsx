@@ -23,11 +23,11 @@ function FormView({ d }: { d: StrategyDetail }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="rounded-2xl border border-line bg-panel">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 p-4 text-left sm:p-5">
-        <span><span className="block text-base font-semibold">The written strategy</span>
-          <span className="text-xs text-faint">From <Link href={`/app/academy/${d.source_id}`} className="underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>{d.source_title}</Link>{d.where ? ` · at ${d.where}` : ""}</span></span>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 p-4 pb-1 text-left sm:p-5 sm:pb-1">
+        <span className="block text-base font-semibold">The written strategy</span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-faint transition ${open ? "rotate-180" : ""}`} />
       </button>
+      <p className="px-4 pb-4 text-xs text-faint sm:px-5 sm:pb-5">From <Link href={`/app/academy/${d.source_id}`} className="underline-offset-2 hover:underline">{d.source_title}</Link>{d.where ? ` · at ${d.where}` : ""}</p>
       {open && (
         <div className="border-t border-line-soft p-4 sm:p-5">
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
@@ -92,7 +92,7 @@ function RulesSection({ d, ai, onChange }: { d: StrategyDetail; ai: boolean; onC
           {r.untestable.length > 0 && (
             <div className="rounded-xl border border-warn/30 bg-warn/5 p-3">
               <p className="text-xs font-medium text-warn">The Lab can&apos;t test these parts{r.rules ? ", so tests run without them" : ""}</p>
-              <ul className="mt-1.5 space-y-1 text-xs text-muted">{r.untestable.map((u, i) => <li key={i}>• {u.text ? <span className="text-text">{u.text}</span> : null}{u.text && u.why ? ": " : ""}{u.why}</li>)}</ul>
+              <ul className="mt-1.5 space-y-1 text-xs text-muted">{r.untestable.map((u, i) => <li key={i}>• {u.text ? <span className="text-text">{u.text.replace(/[.\s]+$/, "")}</span> : null}{u.text && u.why ? ` (${u.why.replace(/[.\s]+$/, "")})` : u.why}</li>)}</ul>
             </div>
           )}
           {r.assumptions.length > 0 && (

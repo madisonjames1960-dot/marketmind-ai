@@ -81,9 +81,10 @@ export function MoneyChart({ points, start }: { points: { t: string; v: number }
       </svg>
       <figcaption className="mt-1 flex justify-between text-[11px] text-faint">
         <span>{shortDate(points[0].t)}</span>
-        <span>Dashed line: starting money · red shading: drops from the highest point</span>
+        <span className="hidden sm:inline">Dashed line: starting money · red shading: drops from the highest point</span>
         <span>{shortDate(points[points.length - 1].t)}</span>
       </figcaption>
+      <p className="mt-1 text-[11px] text-faint sm:hidden">Dashed line: starting money. Red shading: drops from the highest point.</p>
     </figure>
   );
 }

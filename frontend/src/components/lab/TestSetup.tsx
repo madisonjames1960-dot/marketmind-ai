@@ -66,12 +66,13 @@ export function TestSetup({ specId, status, rules }: { specId: string; status: L
         <div className="block text-sm">
           <span className="font-medium">Prices to test on</span>
           <div className="mt-1.5 flex gap-2">
-            <select value={source} onChange={(e) => setSource(e.target.value)} className={field} aria-label="Price source">
+            <select value={source} onChange={(e) => setSource(e.target.value)} className={`${field} min-w-0 flex-1`} aria-label="Price source">
               <option value="market">Download past prices</option>
               {csvFiles.map((f) => <option key={f.id} value={f.id} disabled={!f.has_original}>Your file: {f.title}{f.has_original ? "" : " (original not kept)"}</option>)}
             </select>
             {source === "market" && (
-              <select value={tf} onChange={(e) => setTf(e.target.value)} className={`${field} w-32 shrink-0`} aria-label="Candle size">
+              <select value={tf} onChange={(e) => setTf(e.target.value)} aria-label="Candle size"
+                className="w-28 shrink-0 rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm outline-none focus:border-accent">
                 <option value="1day">Daily</option><option value="4h">4 hours</option><option value="1h">1 hour</option>
               </select>
             )}
@@ -93,7 +94,7 @@ export function TestSetup({ specId, status, rules }: { specId: string; status: L
         </label>
       </div>
 
-      <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-text">
+      <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="flex items-center gap-1.5 text-sm text-muted hover:text-text">
         <ChevronDown className={`h-4 w-4 transition ${more ? "rotate-180" : ""}`} />Costs, smallest trade and dates
       </button>
       {more && costs && (
@@ -121,9 +122,9 @@ export function TestSetup({ specId, status, rules }: { specId: string; status: L
       )}
       {needsTwelve && <p className="text-sm text-warn">This market&apos;s prices need the Twelve Data key, which isn&apos;t set on the server.</p>}
       {err && <p role="alert" className="text-sm text-down">{err}</p>}
-      <button disabled={busy || needsTwelve || !money || !risk} className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white hover:bg-accent-strong disabled:opacity-50">
+      <div><button disabled={busy || needsTwelve || !money || !risk} className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white hover:bg-accent-strong disabled:opacity-50">
         <Play className="h-4 w-4" />{busy ? "Starting…" : "Start the test"}
-      </button>
+      </button></div>
     </form>
   );
 }
