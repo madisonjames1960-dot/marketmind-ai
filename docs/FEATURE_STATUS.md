@@ -113,16 +113,16 @@
 
 | Feature | Status |
 |---|---|
-| Connections page: guided setup (pick broker → demo or real → key or connector), account cards (status, masked number, equity, open P/L, last update, warnings), sync, pause, remove, new connector code, paper reset | ✅ Built, tested, checked in a browser on desktop and phone. ⏳ Not yet live-checked signed in |
-| Paper account (pretend money, $10,000 default, reset to $1k/$10k/$100k) | ✅ Built and tested. ⏳ Not yet live-checked |
+| Connections page: guided setup (pick broker → demo or real → key or connector), account cards (status, masked number, equity, open P/L, last update, warnings), sync, pause, remove, new connector code, paper reset | ✅ Live-checked Dec 20 signed in, desktop and phone |
+| Paper account (pretend money, $10,000 default, reset to $1k/$10k/$100k) | ✅ Live-checked Dec 20: created, $10,000 shows on Connections, Portfolio and Overview |
 | MT5 through the free Windows connector (`/downloads/marketmind-mt5-connector.zip`): account, positions with stop-loss/target, pending orders, 30 days of deals; deposits/withdrawals never counted as profit; demo/real mismatch refused | ✅ Built and tested (connector run end to end against a local server with a stand-in MT5). ⏳ Needs the owner to run it on his PC |
-| Binance, Bybit, OKX read-only through the Frankfurt gateway (`marketmind-gateway`, fra1): balances, futures/linear positions with stop-loss, open orders, recent fills, realised P/L | ✅ Built and tested with fake exchange answers. Gateway deployed in fra1. ❌ **Not switched on yet: the gateway's keys (GATEWAY_PRIVATE_KEY / GATEWAY_PUBLIC_KEY / GATEWAY_SECRET) are not set** — see HANDOFF |
+| Binance, Bybit, OKX read-only through the Frankfurt gateway (`marketmind-gateway`, fra1): balances, futures/linear positions with stop-loss, open orders, recent fills, realised P/L | ✅ Built and tested with fake exchange answers. Gateway live in fra1 with its keys set (Dec 20). ⏳ Needs your own read-only keys to see real balances |
 | Keys sealed on arrival; main app can't open them; keys that can withdraw refused (and deleted if withdrawal is switched on later); trade-permission warning | ✅ Built and tested |
 | Reconciliation: broker is the source of truth; positions opened/closed since last sync, no-stop-loss warning, unreadable parts, currency change | ✅ Built and tested |
-| Portfolio page: totals in USD (real / demo + paper split), open P/L, positions (orange when no stop-loss), accounts, crypto exposure, recent history with account filter; non-USD accounts converted with a live forex rate or listed as left out | ✅ Built, tested, browser-checked. ⏳ Not yet live-checked signed in |
+| Portfolio page: totals in USD (real / demo + paper split), open P/L, positions (orange when no stop-loss), accounts, crypto exposure, recent history with account filter; non-USD accounts converted with a live forex rate or listed as left out | ✅ Live-checked Dec 20 signed in, desktop and phone |
 | Overview: real equity, realised P/L and fees (30 days), open P/L, positions without stop-loss | ✅ Built and tested |
-| AI tools: `get_portfolio` and `get_trade_records` now real; new `sync_my_accounts` (24 tools) | ✅ Built and tested |
-| Gateway self-check `GET /api/connections/gateway-check` (fake key → each exchange must answer "key not valid" from Frankfurt) | ✅ Built and tested. ⏳ Run it once the gateway keys are set |
+| AI tools: `get_portfolio` and `get_trade_records` now real; new `sync_my_accounts` (24 tools) | ✅ Built and tested. `get_portfolio` live-checked Dec 20 |
+| Gateway self-check `GET /api/connections/gateway-check` (fake key → each exchange must answer "key not valid" from Frankfurt) | ✅ Live-checked Dec 20: ok, region fra1, keys match, Binance/Bybit/OKX all reached |
 | Placing orders | ❌ Not possible. Accounts can only be `read_only` or `paper` (database check). Comes with the risk engine in Phase 7 |
 
 **Tests:** 175 backend tests (19 new for Phase 6) + 10 gateway tests pass. Website builds with no type errors.

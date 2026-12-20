@@ -19,8 +19,8 @@ Read this whole file before touching code. Then read `MarketMind AI spec` (the o
 | File store | Private Vercel Blob store `marketmind-academy` (id `store_Dl2VOFlbDqO8z4rN`, iad1), connected to `marketmind-api` only → env `BLOB_READ_WRITE_TOKEN`. The website does NOT need it. |
 | Backend env (names only) | ENVIRONMENT=production, COOKIE_SECURE=true, AUTO_MIGRATE=true, CORS_ORIGINS, AI_PROVIDER=auto, GEMINI_API_KEY, TWELVEDATA_API_KEY, FINNHUB_API_KEY, TAVILY_API_KEY, CRON_SECRET, BLOB_READ_WRITE_TOKEN, DATABASE_URL (+ Neon's PG* vars). Note: GEMINI_API_KEY and CRON_SECRET are Production only; preview deployments share the production database. |
 | Website env | BACKEND_URL=https://marketmind-api-woad.vercel.app |
-| Broker gateway | Vercel project `marketmind-gateway` (id `prj_81O4gRp97oWawhwzIzA1TpvgcRL0`, root `gateway/`, FastAPI, region **fra1**, Vercel login wall off — it checks its own signatures) → https://marketmind-gateway.vercel.app. Env needed: `GATEWAY_PRIVATE_KEY`, `GATEWAY_SECRET` (Sensitive). **Not set yet.** |
-| Backend env for the gateway | `GATEWAY_URL=https://marketmind-gateway.vercel.app`, `GATEWAY_SECRET` (same value as the gateway), `GATEWAY_PUBLIC_KEY` (not secret). **Not set yet.** |
+| Broker gateway | Vercel project `marketmind-gateway` (id `prj_81O4gRp97oWawhwzIzA1TpvgcRL0`, root `gateway/`, FastAPI, region **fra1**, Vercel login wall off — it checks its own signatures) → https://marketmind-gateway.vercel.app. Env: `GATEWAY_PRIVATE_KEY`, `GATEWAY_SECRET` (Sensitive, Production). Set 20 Dec 09:35 UTC. Public `/health` shows `ok`, region and `key_id`. |
+| Backend env for the gateway | `GATEWAY_URL=https://marketmind-gateway.vercel.app`, `GATEWAY_SECRET` (same value as the gateway), `GATEWAY_PUBLIC_KEY` (not secret; its `key_id` is `c2a9e322`). Set 20 Dec 09:35 UTC. |
 | Leftover | Vercel project `marketmind-region-test` (prj_IpBGUiM2t7fiqV4Sjsl6OwM4DGH6) was only for the region test — can be deleted with the owner's OK. |
 
 The Vercel projects are **not** auto-deploying from Git. Deploy with the Vercel tool `create_deployment` using
@@ -50,7 +50,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 | 3 Weekly intelligence (7-part 100-pt score, regimes, calendar, 15-section report, Vercel cron, alerts, Outlook page) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
 | 4 Research Academy | ✅ live (see FEATURE_STATUS for what still needs a live check) |
 | 5 Strategy Lab (backtests with costs, unseen data, walk-forward, Monte Carlo) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
-| 6 Broker connections (MT5 PC connector; Binance, Bybit, OKX via Frankfurt gateway; paper account; read-only) | ✅ live — exchanges wait for the gateway keys (see Phase 6 section) |
+| 6 Broker connections (MT5 PC connector; Binance, Bybit, OKX via Frankfurt gateway; paper account; read-only) | ✅ live and live-checked 20 Dec (gateway switched on; the owner's own MT5/exchange accounts not added yet) |
 | **7 Trading + risk engine + emergency stop + journal** | **NEXT** |
 | 8 Optimisation (strategy health, confidence calibration) | not started |
 
@@ -78,7 +78,10 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - Owner's accounts: MT5 (forex broker), Binance, Bybit/OKX, a paper account; both demo and real. He chose the Frankfurt gateway for crypto and the free PC connector for MT5.
 - Why the gateway: from Vercel `iad1` Binance answers 451 and Bybit 403; from `fra1` all three answer (tested 20 Dec).
 - Keys: `app/brokers/vault.py` seals with `GATEWAY_PUBLIC_KEY` (PyNaCl sealed box). Only the gateway has the private key. The backend signs each gateway call (HMAC of `timestamp.body`, 60 s window). The gateway has GET calls only, no DB, logs no keys.
-- **To switch exchanges on (not done):** make an X25519 key pair (`nacl.public.PrivateKey.generate()`, base64 of private and public bytes) and a 48+ character random secret; set `GATEWAY_PRIVATE_KEY` + `GATEWAY_SECRET` on `marketmind-gateway`, and `GATEWAY_URL` + `GATEWAY_SECRET` + `GATEWAY_PUBLIC_KEY` on `marketmind-api` (Production); redeploy both; open `/api/connections/gateway-check` signed in — expect `ok: true`, region `fra1`, `keys_match: true`. My automatic safety check blocked me from generating/handling these secrets on 20 Dec; the owner can set them in the Vercel dashboard or ask again.
+- **Exchanges are switched on (20 Dec 09:35 UTC):** X25519 key pair + signing secret set on `marketmind-gateway` (`GATEWAY_PRIVATE_KEY`, `GATEWAY_SECRET`) and `marketmind-api` (`GATEWAY_URL`, `GATEWAY_SECRET`, `GATEWAY_PUBLIC_KEY`), both redeployed. Live check 20 Dec 10:05 UTC, signed in: `/api/connections/gateway-check` → `ok: true`, region `fra1`, `keys_match: true`, Binance/Bybit/OKX all reached and answered "key not valid" for the fake key. If the key pair is ever replaced, every saved exchange key must be entered again (old sealed keys can't be opened).
+- **Live-checked 20 Dec (signed in as the owner):** paper account created ($10,000, shown on Connections, Portfolio and Overview), Binance setup steps open correctly, Portfolio and Connections pages fine at desktop and phone width, AI Analyst answered "what is in my portfolio" with the real `get_portfolio` tool, MT5 connector zip downloads. No server errors on `marketmind-api` or `marketmind-gateway` since the deploy.
+- **Still needs the owner:** run the MT5 connector on his Windows PC; make read-only API keys (no withdrawal) on Binance, Bybit/OKX and add them. Real-account syncs have not been seen live yet.
+- Small wording nit (not fixed yet): the Overview "Recent activity" list shows raw names for Phase 4–6 events (e.g. `connection_created`) because `ACTIONS` in `frontend/src/app/app/page.tsx` only knows the Phase 1–3 names.
 - Withdraw permission → refused before reading; if switched on later, the next sync deletes the sealed key. Trade permission → kept read-only with a warning.
 - MT5: `/api/connector/mt5/push` (no cookie, no CSRF header — exempt in `main.py`; Bearer `mmc_…` code, SHA-256 stored; ≥ 20 s between pushes; demo/real must match). Connector pushes every 60 s; data is "old" after 10 min.
 - Crypto syncs happen on "Sync now" / "Refresh exchanges" / AI `sync_my_accounts` (≥ 60 s apart); "old" after 30 min. No background sync (Hobby cron is daily).
