@@ -133,7 +133,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (269 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (270 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site in the cloud browser (the owner's session was open there on 20 Dec), or the owner signs in through the app's secure sign-in form. Only pretend money in live checks.

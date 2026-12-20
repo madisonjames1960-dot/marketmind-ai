@@ -106,3 +106,22 @@ def test_delete_conversation(logged_in):
 def test_status_lists_agents(logged_in):
     s = logged_in.get("/api/ai/status").json()
     assert s["connected"] is False and len(s["agents"]) == 12
+
+
+def test_tutor_agent_row_is_added_to_an_older_database():
+    """The live database was made before the Tutor existed; migration 0010 must add its row,
+    or saving a Tutor answer fails with a foreign key error."""
+    import os
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+    from app.core.db import engine
+
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM ai_agents WHERE code = 'tutor'"))
+    cfg = Config(os.path.join(os.path.dirname(__file__), "..", "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(os.path.dirname(__file__), "..", "alembic"))
+    command.downgrade(cfg, "0009")
+    command.upgrade(cfg, "head")
+    with engine.connect() as c:
+        assert c.execute(text("SELECT name FROM ai_agents WHERE code = 'tutor'")).scalar() == "MarketMind Tutor"

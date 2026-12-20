@@ -104,3 +104,6 @@ New columns: `user_settings.max_drawdown_pct` (default 5), `max_losing_streak` (
 - Raw market candles: 1-minute data kept 90 days; hourly and daily data kept forever.
 - AI call logs: 180 days.
 - Failed login records: 30 days.
+
+## Migration `0010` (Tutor agent row)
+Adds the `tutor` row to `ai_agents` when it is missing. Older databases were made before the Tutor existed, so saving a Tutor answer failed with a foreign key error. New agents must always come with a migration like this one, because `0001` only seeds the agents that exist when a database is first made.
