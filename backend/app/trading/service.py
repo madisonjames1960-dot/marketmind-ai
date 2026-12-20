@@ -702,7 +702,7 @@ def _queue_mt5(db: Session, user: User, acct: ConnectedAccount, p: TradeProposal
     req = {"symbol": pos.broker_symbol, "side": p.side, "stop_loss": p.stop_loss, "take_profit": p.take_profit,
            "risk_amount": p.risk_amount, "currency": p.currency, "reference_price": p.entry_price,
            "max_price_move_pct": 0.3, "comment": "MM " + pos.id.hex[:8], "money": pos.money, "usd_rate": rate}
-    db.add(TradeOrder(user_id=user.id, account_id=acct.id, position_id=pos.id, action="open", status="queued", request=req))
+    db.add(TradeOrder(user_id=user.id, account_id=acct.id, position_id=pos.id, action="open", status="queued", request=req, created_at=now))
     p.status = "placed"
     journal.write(db, user.id, "order_sent", f"Order queued for the MT5 connector on your PC: {p.side.upper()} {pos.broker_symbol}, "
                   f"stop {p.stop_loss:g}, target {p.take_profit:g}, risking up to {p.risk_amount:,.2f} {p.currency}. "
@@ -839,7 +839,7 @@ def close_position(db: Session, user: User, pos: TradePosition, reason: str = "y
     elif acct.provider == "mt5":
         pos.status = "closing"
         pos.broker_refs = {**pos.broker_refs, "close_reason": reason}
-        db.add(TradeOrder(user_id=user.id, account_id=acct.id, position_id=pos.id, action="close", status="queued", request={}))
+        db.add(TradeOrder(user_id=user.id, account_id=acct.id, position_id=pos.id, action="close", status="queued", request={}, created_at=now))
         journal.write(db, user.id, "close_requested", f"Close queued for the MT5 connector: {pos.broker_symbol} ({_reason_text(reason)}). "
                       "The stop-loss stays at the broker until it's closed.", account_id=acct.id, position_id=pos.id,
                       proposal_id=pos.proposal_id, money=pos.money)
