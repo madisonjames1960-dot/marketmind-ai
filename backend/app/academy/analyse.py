@@ -166,8 +166,10 @@ def missing(fields: dict) -> list[str]:
     return [k for k in SPEC_KEYS if not fields.get(k)]
 
 
-def gates(fields: dict) -> list[dict]:
-    """The checks a strategy must pass before it could ever trade. Only the first can pass today."""
+def gates(fields: dict, lab: dict | None = None) -> list[dict]:
+    """The checks a strategy must pass before it could ever trade.
+    lab = the latest finished Strategy Lab test for this form (strategy.service.latest_lab), if any.
+    Checks 2-5 come from that test; checks 6-7 arrive in Phase 7."""
     core_done = all(fields.get(k) for k in CORE_KEYS)
     out = []
     for key, label, phase in GATES:
@@ -175,6 +177,13 @@ def gates(fields: dict) -> list[dict]:
             status = "passed" if core_done else "not_passed"
             note = "All core rules are written down." if core_done else \
                 "Missing: " + ", ".join(dict(SPEC_FIELDS)[k] for k in CORE_KEYS if not fields.get(k)) + "."
+        elif phase == 5 and lab and key in (lab.get("gates") or {}):
+            g = lab["gates"][key]
+            status, note = g["status"], g["note"] + f" (Lab test on {lab['market']}, {lab['timeframe']}, {lab['date']})"
+            if lab.get("stale"):
+                status, note = "not_passed", "The rules changed after the last Lab test. Test again. " + note
+        elif phase == 5:
+            status, note = "not_tested", "Not tested yet. Test it in the Strategy Lab."
         else:
             status = "not_available"
             note = f"Arrives in Phase {phase}."

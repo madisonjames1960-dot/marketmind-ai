@@ -347,3 +347,81 @@ class StrategySpec(Base):
         Index("ix_strategy_specs_user", "user_id", "created_at"),
         CheckConstraint("status IN ('research_only')", name="ck_strategy_status"),
     )
+
+
+# ------------------------------------------------------------------ Phase 5: Strategy Lab
+
+class PriceHistory(Base):
+    """Past candles saved for the Strategy Lab, so a repeat test is free and gives the same result.
+    symbol is a market symbol (EURUSD) or 'csv:<academy source id>' for the user's own CSV file."""
+
+    __tablename__ = "price_history"
+
+    symbol: Mapped[str] = mapped_column(String(60), primary_key=True)
+    timeframe: Mapped[str] = mapped_column(String(8), primary_key=True)  # 1h | 4h | 1day | file
+    t: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    open: Mapped[float] = mapped_column(Float, nullable=False)
+    high: Mapped[float] = mapped_column(Float, nullable=False)
+    low: Mapped[float] = mapped_column(Float, nullable=False)
+    close: Mapped[float] = mapped_column(Float, nullable=False)
+    volume: Mapped[float | None] = mapped_column(Float)
+
+
+class StrategyRules(Base):
+    """A strategy form turned into the Lab's building blocks. Each change is a new version.
+    Only a version the user confirmed can be tested."""
+
+    __tablename__ = "strategy_rules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    spec_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_specs.id", ondelete="CASCADE"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    rules: Mapped[dict | None] = mapped_column(JSONB)  # null = nothing in the form could be turned into building blocks
+    untestable: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)  # parts the Lab can't test, and why
+    assumptions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)  # things the AI had to assume
+    suggested: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # markets, timeframe
+    made_by: Mapped[str] = mapped_column(String(10), nullable=False)  # ai | you
+    model: Mapped[str | None] = mapped_column(String(80))
+    note: Mapped[str | None] = mapped_column(Text)  # the user's note to the AI, if any
+    spec_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        Index("ix_strategy_rules_spec_version", "spec_id", "version", unique=True),
+        CheckConstraint("made_by IN ('ai','you')", name="ck_rules_made_by"),
+    )
+
+
+class BacktestRun(Base):
+    """One Strategy Lab test. Every test is kept (there is no delete), so retries stay visible.
+    The rules and settings are copied in, so a test still makes sense if the form changes later."""
+
+    __tablename__ = "backtest_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    spec_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_specs.id", ondelete="SET NULL"))
+    rules_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_rules.id", ondelete="SET NULL"))
+    strategy_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(40), nullable=False)       # market used for costs and sizes
+    data_symbol: Mapped[str] = mapped_column(String(60), nullable=False)  # where the prices come from
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    settings: Mapped[dict] = mapped_column(JSONB, nullable=False)         # money, risk, costs, sizes, rules copy
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="queued")
+    step: Mapped[str | None] = mapped_column(String(120))
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(String(600))
+    meta: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # work in progress + lease
+    results: Mapped[dict | None] = mapped_column(JSONB)
+    gates: Mapped[dict | None] = mapped_column(JSONB)
+    verdict: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_backtest_runs_user", "user_id", "created_at"),
+        Index("ix_backtest_runs_spec", "spec_id", "created_at"),
+        CheckConstraint("status IN ('queued','loading','testing','done','failed')", name="ck_backtest_status"),
+    )

@@ -26,7 +26,7 @@ from app.research import sources as research
 from app.core.config import get_settings
 from app.models import AIConversation, AIMessage, User
 
-CURRENT_PHASE = 4
+CURRENT_PHASE = 5
 
 # Tests set this to a fake transport so no real internet is used.
 HTTP_TRANSPORT: httpx.BaseTransport | None = None
@@ -81,7 +81,7 @@ def get_platform_status(ctx: ToolContext, args: dict) -> dict:
         "academy": "live: YouTube links, PDFs, text notes and CSV files become study notes, strategy forms and a searchable library" +
                    ("" if s.gemini_api_key else " (notes and meaning search need GEMINI_API_KEY; word search works without it)"),
         "academy_file_store": "connected (private Vercel Blob)" if s.blob_read_write_token else "not connected (files up to 4 MB still work; their originals aren't kept)",
-        "backtesting": "not built yet (Phase 5)",
+        "strategy_lab": "live: Academy strategies can be tested on past prices with costs, unseen data, walk-forward and Monte Carlo checks (tests run on the Strategy Lab page; read results with list_backtests / get_backtest_result)",
         "risk_engine": "not built yet (Phase 7). Trading is impossible until it is built and tested.",
         "checked_at": _now(),
     }
@@ -340,6 +340,7 @@ def get_strategy_spec(ctx: ToolContext, args: dict) -> dict:
     """A strategy form from the Academy, with missing parts and the checks it hasn't passed."""
     from app.academy import analyse
     from app.models import AcademySource, StrategySpec
+    from app.strategy.service import latest_lab
     q = ctx.db.query(StrategySpec, AcademySource).join(AcademySource, AcademySource.id == StrategySpec.source_id).filter(StrategySpec.user_id == ctx.user.id)
     if args.get("strategy_id"):
         try:
@@ -354,8 +355,65 @@ def get_strategy_spec(ctx: ToolContext, args: dict) -> dict:
     return {"strategies": [{"id": str(sp.id), "name": sp.name, "source": src.title, "where_in_source": sp.fields.get("where"),
                             "parts": {k: sp.fields.get(k) or "MISSING" for k in analyse.SPEC_KEYS},
                             "claimed_results_unverified": sp.fields.get("claimed_results"), "completeness_pct": sp.completeness_pct,
-                            "parts_the_user_edited": sp.edited_fields, "checks": analyse.gates(sp.fields),
-                            "status": "research only: untested, cannot trade"} for sp, src in rows]}
+                            "parts_the_user_edited": sp.edited_fields, "checks": analyse.gates(sp.fields, latest_lab(ctx.db, sp)),
+                            "status": "research only: cannot trade (paper trading and risk approval arrive in Phase 7)"} for sp, src in rows]}
+
+
+def list_backtests(ctx: ToolContext, args: dict) -> dict:
+    """The user's Strategy Lab tests, newest first. Numbers come from the Lab's code."""
+    from app.models import BacktestRun
+    from app.strategy.service import run_summary
+    q = select(BacktestRun).where(BacktestRun.user_id == ctx.user.id)
+    if args.get("strategy"):
+        q = q.where(BacktestRun.strategy_name.ilike(f"%{str(args['strategy'])[:80]}%"))
+    rows = ctx.db.scalars(q.order_by(BacktestRun.created_at.desc()).limit(min(int(args.get("limit") or 10), 30))).all()
+    if not rows:
+        return {"tests": [], "data_available": False,
+                "note": "No Strategy Lab tests yet. The user can test an Academy strategy on the Strategy Lab page."}
+    return {"tests": [{k: v for k, v in run_summary(r).items() if k in (
+        "id", "strategy_name", "market", "timeframe_label", "status", "verdict", "verdict_text", "trades", "return_pct",
+        "start_money", "rules_version", "created_at", "error")} | {"checks": {k: g["status"] for k, g in (r.gates or {}).items()}}
+        for r in rows],
+        "reminder": "Past results don't promise future profit. Every strategy stays research only and cannot trade."}
+
+
+def get_backtest_result(ctx: ToolContext, args: dict) -> dict:
+    """One Lab test in detail: settings, rules in plain words, the four checks, walk-forward and Monte Carlo."""
+    from app.models import BacktestRun
+    from app.strategy import rules as R
+    from app.strategy.service import market_label
+    q = select(BacktestRun).where(BacktestRun.user_id == ctx.user.id)
+    if args.get("test_id"):
+        try:
+            q = q.where(BacktestRun.id == uuid.UUID(str(args["test_id"])))
+        except ValueError:
+            return {"error": "That test id isn't valid. Use list_backtests to find it."}
+    elif args.get("strategy"):
+        q = q.where(BacktestRun.strategy_name.ilike(f"%{str(args['strategy'])[:80]}%"))
+    run = ctx.db.scalars(q.order_by(BacktestRun.created_at.desc()).limit(1)).first()
+    if not run:
+        return {"data_available": False, "note": "No matching Strategy Lab test."}
+    s, res = run.settings, run.results or {}
+    if run.status != "done":
+        return {"id": str(run.id), "status": run.status, "step": run.step, "error": run.error,
+                "note": "This test hasn't finished. Tests only move forward while the Strategy Lab page is open."}
+    wf, mc = res.get("walk_forward") or {}, res.get("monte_carlo")
+    return {
+        "id": str(run.id), "strategy": run.strategy_name, "market": market_label(run), "timeframe": run.timeframe,
+        "data": res.get("data"), "verdict": res.get("verdict"), "checks": res.get("gates"),
+        "settings": {"start_money_usd": s["start_money"], "risk_per_trade_pct": s["risk_pct"], "spread_pct_round_trip": s["spread_pct"],
+                     "fee_pct_round_trip": s["fee_pct"], "slippage_pct_each_side": s["slippage_pct"], "overnight_pct": s["overnight_pct"],
+                     "costs_at_least_normal": s.get("costs_ok"), "smallest_trade": s.get("min_label"), "leverage": "none"},
+        "rules_in_plain_words": R.describe(s["rules"]), "tested_without": s.get("untestable"), "assumptions": s.get("assumptions"),
+        "whole_test": res.get("summary"), "first_70_pct": res.get("in_sample"), "unseen_last_30_pct": res.get("out_of_sample"),
+        "return_with_double_costs_pct": res.get("double_cost_return_pct"), "buy_and_hold_pct": res.get("buy_and_hold_pct"),
+        "trades_per_year": res.get("trades_per_year"), "skipped": res.get("skipped"), "exit_reasons": res.get("exit_reasons"),
+        "walk_forward": {"pieces": wf.get("windows"), "combined": wf.get("combined"), "profitable_pieces": wf.get("profitable_windows"),
+                         "settings_tuned": wf.get("tuned")},
+        "monte_carlo": {k: v for k, v in (mc or {}).items() if k != "histogram"} or None,
+        "warnings": res.get("warnings"),
+        "reminder": "Explain these numbers; never change them. Past results don't promise future profit. The strategy stays research only.",
+    }
 
 
 def calculate_position_size(ctx: ToolContext, args: dict) -> dict:
@@ -465,6 +523,12 @@ TOOLS: list[Tool] = [
          "read", {"type": "object", "properties": {}}, list_academy_sources, untrusted_output=True),
     Tool("get_strategy_spec", "Show a strategy form from the Academy: each part (or MISSING), completeness, unverified claimed results and the checks it has not passed. Strategies here are research only.",
          "read", {"type": "object", "properties": {"name": {"type": "string"}, "strategy_id": {"type": "string"}}}, get_strategy_spec, untrusted_output=True),
+    Tool("list_backtests", "List the user's Strategy Lab tests (backtests) with market, timeframe, verdict, the four checks, trade count and return.",
+         "read", {"type": "object", "properties": {"strategy": {"type": "string", "description": "Optional: part of a strategy name"},
+                                                    "limit": {"type": "integer"}}}, list_backtests, untrusted_output=True),
+    Tool("get_backtest_result", "One Strategy Lab test in detail: costs and settings used, rules in plain words, results on all data, the first 70% and the unseen last 30%, walk-forward pieces, Monte Carlo ranges, warnings. Use it to explain a test; never change its numbers.",
+         "read", {"type": "object", "properties": {"test_id": {"type": "string"}, "strategy": {"type": "string"}}}, get_backtest_result,
+         untrusted_output=True),
     Tool("calculate_position_size", "Exact position size from equity, risk %, entry and stop-loss, with minimum-size and risk-limit checks. Use this instead of doing the maths yourself.",
          "calculate", {"type": "object", "properties": {
              "account_equity": {"type": "number"}, "entry_price": {"type": "number"}, "stop_loss_price": {"type": "number"},

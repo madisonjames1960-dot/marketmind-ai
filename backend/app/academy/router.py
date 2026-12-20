@@ -43,14 +43,16 @@ def _summary(s: AcademySource) -> dict:
             "chunks": s.meta.get("chunks", 0), "original_kept": bool(s.blob_url)}
 
 
-def _spec_out(sp: StrategySpec, source: AcademySource | None = None) -> dict:
+def _spec_out(sp: StrategySpec, source: AcademySource | None = None, db: Session | None = None) -> dict:
+    from app.strategy.service import latest_lab
     f = sp.fields
+    lab = latest_lab(db, sp) if db is not None else None
     return {"id": str(sp.id), "source_id": str(sp.source_id), "source_title": source.title if source else f.get("source"),
             "name": sp.name, "fields": {k: f.get(k) for k in analyse.SPEC_KEYS}, "where": f.get("where"),
             "claimed_results": f.get("claimed_results"), "edited_fields": sp.edited_fields,
-            "completeness_pct": sp.completeness_pct, "missing": analyse.missing(f), "gates": analyse.gates(f),
+            "completeness_pct": sp.completeness_pct, "missing": analyse.missing(f), "gates": analyse.gates(f, lab),
             "status": sp.status, "can_trade": False,
-            "status_note": "Research only. Not tested, so it can't trade. It must pass every check below first.",
+            "status_note": "Research only, so it can't trade. It must pass every check below first.",
             "updated_at": sp.updated_at.isoformat()}
 
 
@@ -283,7 +285,7 @@ def detail(source_id: str, user: User = Depends(get_current_user), db: Session =
             "embed_error": src.meta.get("embed_error"), "partial_reason": src.meta.get("partial_reason"),
             "original_note": src.meta.get("original_note"), "pages": src.meta.get("pages"),
             "text_source": src.text_source, "text": text_[:DETAIL_TEXT_MAX], "text_truncated": len(text_) > DETAIL_TEXT_MAX,
-            "text_chars": len(text_), "strategy_specs": [_spec_out(s, src) for s in specs]}
+            "text_chars": len(text_), "strategy_specs": [_spec_out(s, src, db) for s in specs]}
 
 
 @router.delete("/sources/{source_id}", status_code=204)
@@ -303,7 +305,7 @@ def remove(source_id: str, request: Request, user: User = Depends(get_current_us
 def strategies(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = db.execute(select(StrategySpec, AcademySource).join(AcademySource, AcademySource.id == StrategySpec.source_id)
                       .where(StrategySpec.user_id == user.id).order_by(StrategySpec.updated_at.desc()).limit(300)).all()
-    return [_spec_out(sp, src) for sp, src in rows]
+    return [_spec_out(sp, src, db) for sp, src in rows]
 
 
 class SpecPatch(BaseModel):
@@ -335,7 +337,7 @@ def edit_spec(spec_id: str, body: SpecPatch, request: Request, user: User = Depe
     sp.completeness_pct = analyse.completeness(fields)
     audit.record(db, "academy.strategy_edit", "academy", user.id, {"strategy": str(sp.id), "changed": changed}, client_ip(request))
     db.commit()
-    return _spec_out(sp, db.get(AcademySource, sp.source_id))
+    return _spec_out(sp, db.get(AcademySource, sp.source_id), db)
 
 
 @router.get("/search")

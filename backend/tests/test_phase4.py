@@ -208,10 +208,11 @@ def test_strategy_form_marks_missing_parts_and_never_allows_trading():
     assert analyse.completeness(f) == 70.0
     g = {x["key"]: x for x in analyse.gates(f)}
     assert g["rules_complete"]["status"] == "not_passed" and "Position sizing" in g["rules_complete"]["note"]
-    assert all(x["status"] == "not_available" for k, x in g.items() if k != "rules_complete")
+    assert all(x["status"] == ("not_tested" if x["phase"] == 5 else "not_available") for k, x in g.items() if k != "rules_complete")
     f2 = {**f, "position_sizing": "Risk 0.25% of the account"}
     assert analyse.gates(f2)[0]["status"] == "passed"
-    assert analyse.gates(f2)[1]["status"] == "not_available"  # passing the rules check never unlocks trading
+    assert analyse.gates(f2)[1]["status"] == "not_tested"  # passing the rules check never unlocks trading
+    assert analyse.gates(f2)[5]["status"] == "not_available"
 
 
 def test_ai_reply_parsing_is_strict():
@@ -297,7 +298,7 @@ def test_pasted_strategy_can_be_completed_by_the_user(logged_in, fake):
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["completeness_pct"] == 100.0 and out["gates"][0]["status"] == "passed"
-    assert out["can_trade"] is False and out["status"] == "research_only" and out["gates"][1]["status"] == "not_available"
+    assert out["can_trade"] is False and out["status"] == "research_only" and out["gates"][1]["status"] == "not_tested"
     assert set(out["edited_fields"]) == {"position_sizing", "market_conditions", "limitations"}
     assert logged_in.patch(f"/api/academy/strategies/{spec['id']}", json={"fields": {"operating_mode": "autonomous"}}).status_code == 422
     # Clearing a part makes it missing again.
@@ -413,7 +414,7 @@ def test_retry_redoes_notes_without_reading_again(logged_in, fake):
 
 
 def test_ai_tools_search_the_library_and_cite_it(logged_in, fake):
-    assert len(TOOLS) == 21
+    assert len(TOOLS) == 23
     with SessionLocal() as db:
         u = db.query(User).one()
         ctx = ToolContext(db=db, user=u)
@@ -435,7 +436,7 @@ def test_ai_tools_search_the_library_and_cite_it(logged_in, fake):
         lst = run_tool(ctx, "list_academy_sources", {})["data"]["sources"]
         assert lst[0]["strategies_found"] == 1
         status = run_tool(ctx, "get_platform_status", {})
-        assert status["current_phase"] == 4 and "connected" in status["academy_file_store"]
+        assert status["current_phase"] == 5 and "connected" in status["academy_file_store"]
 
 
 def test_system_prompt_explains_the_library_honestly():
