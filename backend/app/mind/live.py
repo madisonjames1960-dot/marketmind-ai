@@ -96,9 +96,11 @@ def assess(db: Session, user: User, symbol: str, tf: str, candles: list[dict], n
         reading["reason_live"] = "Big news is due or just happened: " + "; ".join(out["news"][:3]) + "."
     out["regime"] = reg
     cell = ((run.results or {}).get("model") or {}).get(reg or "", {}) if run else {}
-    out["candidates"] = [{"key": c["key"], "name": c.get("name", c["key"]), "ok": c["ok"], "suitability": c["suitability"],
+    out["candidates"] = [{"key": c["key"], "name": c.get("name", c["key"]), "ok": c["ok"],
+                          "suitability": choose.suitability(c["stats"]) if c.get("stats") else c["suitability"],
                           "reasons": c["reasons"], "trades": c["stats"].get("trades", 0), "mean_r": c["stats"].get("mean_r"),
                           "profit_factor": c["stats"].get("profit_factor")} for c in cell.get("candidates", [])]
+    out["candidates"].sort(key=lambda c: (c["ok"], c["suitability"]), reverse=True)
     pick = cell.get("pick")
     out["pick"] = pick
     out["pick_name"] = next((c["name"] for c in out["candidates"] if c["key"] == pick), None)

@@ -52,7 +52,8 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 | 5 Strategy Lab (backtests with costs, unseen data, walk-forward, Monte Carlo) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
 | 6 Broker connections (MT5 PC connector; Binance, Bybit, OKX via Frankfurt gateway; paper account; read-only) | ✅ live and live-checked 20 Dec (gateway switched on; the owner's own MT5/exchange accounts not added yet) |
 | 7 Trading + risk engine + emergency stop + journal (paper, demo, locked real money) | ✅ live and live-checked 20 Dec with pretend money (demo/real orders not yet run against a real broker) |
-| **8 Optimisation (strategy health, confidence calibration)** | **NEXT** |
+| 8 Market Mind — adaptive multi-strategy engine (library, market types, evidence choice, NO TRADE, walk-forward vs rivals, health, 3 extra risk limits) | ✅ live and live-checked 20 Dec (no market proven yet) |
+| Later: AI accuracy tracking | not started |
 
 ## Phase 4 — MarketMind Academy (built 19–20 Dec)
 - Sources: YouTube link (oEmbed check → Gemini reads the public video through its official YouTube-link input, `videoMetadata` 20-minute pieces, `MEDIA_RESOLUTION_LOW`; can't read → user pastes transcript), PDF/TXT/MD/CSV upload, pasted text. No caption scraping, no YouTube Data API key.
@@ -100,6 +101,15 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - **Still needs the owner:** install connector v2 and answer "Allow trading", switch on Algo Trading in MT5; make DEMO exchange keys with spot trading (never withdrawals) and switch on demo trading in the Risk Centre; place the first demo trade himself; optional cron-job.org job (steps in the Risk Centre). Bybit `tpslOrder`, OKX conditional and Binance `STOP_LOSS` stop orders are unverified against the real exchanges. Binance demo uses the first demo host only.
 - Tests: `test_phase7_risk.py` (21), `test_phase7.py` (25), `test_phase7_connector.py` (6), `gateway/tests/test_trade.py` (16).
 
+## Phase 8 — Market Mind (built 20 Dec)
+- Owner asked for an "Adaptive Multi-Strategy Learning Engine" (20 Dec) and said "Start building". Built inside MarketMind only; **Forex AI was not touched**.
+- Code: `backend/app/mind/` (`library.py`, `regime.py`, `choose.py`, `evidence.py`, `runner.py`, `live.py`, `health.py`, `router.py`), migration `0009` (tables `mind_strategies`, `mind_runs` (no delete), `mind_activations`, `mind_decisions` (append-only); 4 new `user_settings` limits; `trade_proposals.mind_activation_id`, source `mind`). Risk additions in `app/trading/risk.py` + `PATCH /api/trading/protections`. Page `/app/mind` (`src/lib/mind.ts`), Risk Centre "Extra safety limits". See ARCHITECTURE §12.
+- Endpoints (`/api/mind/...`): `status`, `runs` (POST starts; 20 h gap unless `runner.METHOD_VERSION` changed), `runs/{id}/process` (the open page drives the study, like the Lab), `runs`, `runs/{id}`, `now`, `library` (POST/DELETE), `activations` (POST/DELETE), `decisions`, `health`. The trading tick scans switched-on Market Mind markets.
+- `data.load` and live Twelve Data candles drop weekend-break candles for non-crypto markets (`data.drop_weekend`). Old studies made before this were redone on 20 Dec (method 2).
+- **Live-checked 20 Dec:** 12 studies, none proven (see FEATURE_STATUS). Nothing switched on in Watch & log. Fixed during the check: stale "no study yet" decision after a study, weekend candles, few-trade strategies scoring high, wording.
+- **Still needs the owner:** decide whether to study more markets/timeframes, and whether Forex AI should get the same engine later (ask first).
+- Tests: `test_mind.py` (39).
+
 ## Known limits and gotchas
 - Academy work only moves forward while an Academy page is open (no background worker on Vercel Hobby). It resumes when the page is opened again.
 - Gemini free tier: YouTube reading is a preview feature (8 h of video/day). Very long videos are read 20 minutes per step, up to 3 hours. Scanned PDFs over 14 MB can't be read by the AI (inline limit). Function responses are limited to ~4.5 MB, so originals can't be downloaded back through the API (they are only kept).
@@ -117,7 +127,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (227 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (266 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site in the cloud browser (the owner's session was open there on 20 Dec), or the owner signs in through the app's secure sign-in form. Only pretend money in live checks.

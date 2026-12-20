@@ -565,3 +565,10 @@ def test_weekend_break_candles_are_left_out_for_markets_that_close():
     assert len(D.drop_weekend(candles, "BTC-USD", "4h")) == 5     # crypto trades all weekend
     timed = [{"time": c["t"].isoformat(), "close": 1.0} for c in candles]
     assert len(D.drop_weekend(timed, "XAUUSD", "4h")) == 3
+
+
+def test_few_lucky_trades_never_score_high():
+    four_wins = choose.stats([1.8, 1.9, 1.7, 1.9])
+    many = choose.stats([2.0 if k % 2 else -0.9 for k in range(60)])
+    assert choose.suitability(four_wins) <= 15
+    assert choose.suitability(many) > choose.suitability(four_wins)

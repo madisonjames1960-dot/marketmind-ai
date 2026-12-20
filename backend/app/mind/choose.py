@@ -76,9 +76,11 @@ def suitability(s: dict) -> float:
     if not s.get("trades") or s.get("lower_r") is None:
         return 0.0
     lo = s["lower_r"]
-    base = 50 + 100 * lo if lo > 0 else max(0.0, 50 + 100 * lo)
-    size = min(1.0, s["trades"] / (3 * MIN_TRADES))
-    return round(max(0.0, min(100.0, base * (0.6 + 0.4 * size))), 1)
+    base = min(100.0, 50 + 100 * lo) if lo > 0 else max(0.0, 50 + 100 * lo)
+    n = s["trades"]
+    # few trades can't earn a high score however good they look: below the minimum the score is cut hard
+    weight = 0.6 + 0.4 * min(1.0, n / (3 * MIN_TRADES)) if n >= MIN_TRADES else 0.5 * n / MIN_TRADES
+    return round(max(0.0, min(100.0, base * weight)), 1)
 
 
 def table(trades: dict[str, list[dict]], regimes: list[str], cutoff: int | None = None, keep: int = 6) -> dict:

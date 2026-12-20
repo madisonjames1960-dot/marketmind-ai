@@ -1,4 +1,4 @@
-# Feature Status — Phase 7 (20 Dec 2026)
+# Feature Status — Phase 8: Market Mind (20 Dec 2026)
 
 | Feature | Status |
 |---|---|
@@ -151,3 +151,24 @@
 **Live check, Dec 20 (signed in as the owner, pretend money only):** mode switched to Paper Trading, one Bitcoin paper trade placed and closed, emergency stop on and off, mode put back to Research Only. These journal lines stay in his journal by design. Found and fixed: the mode badge in the menu did not change until the next page (now updates at once).
 
 **Known limits:** paper crypto uses Coinbase retail fees (about 0.8% in and out) like the Strategy Lab, so pretend results look worse than an exchange (~0.2%). Real forex trades at 0.25% of a $300 account are usually below one micro lot and will be refused as too small. Trailing stops can't be switched on yet. Strategy exits: exit signal or time limit only.
+
+
+## Phase 8 — Market Mind (adaptive multi-strategy engine)
+
+| Feature | Status |
+|---|---|
+| Strategy library: 10 built-in types (trend, momentum, breakout, pullback, range, mean reversion, reversal, support/resistance, price action, volatility squeeze), each with 3 nearby settings; the owner's confirmed Strategy Lab rules can be added without code | ✅ Built and tested |
+| Market type detector: 10 types + "unclear", with confidence, direction and volatility, plain code (no AI); big news → "abnormal" | ✅ Live-checked Dec 20 on 6 markets × 2 timeframes |
+| Choice by evidence per market type, NO TRADE when nothing qualifies (≥ 20 trades, ≥ +0.05R, wins ≥ 1.2× losses, 95% cautious estimate > 0, not losing lately); half risk when the reading is only fairly sure | ✅ Built and tested (pure noise is never "proven": 0 of 30 random-walk tests) |
+| Walk-forward study vs rivals after costs: fair rival (best single strategy so far), each strategy alone, not trading, buy and hold, hindsight best; double-cost check; verdict proven / not better / no edge / too few trades | ✅ Live-checked Dec 20 (results below) |
+| Watch & log: switched-on markets make ideas only from a proven study < 30 days old; every decision is kept (append-only) | ✅ Built and tested. ⏳ Not switched on live (no proven study) |
+| Health: study age, market-type drift, picks that changed, live vs expected | ✅ Built and tested |
+| 3 extra risk limits for every idea: drawdown from peak (5%), pause after 3 losses (24 h), total open risk (0.5%); loosening needs the password | ✅ Built and tested. Live-checked on desktop and phone (500 px) |
+| AI tool `get_market_mind` (read only) | ✅ Built and tested |
+| Weekend-break candles left out for forex, gold and shares (the price feed sends Saturday/Sunday candles) | ✅ Found in the live check, fixed and re-checked Dec 20. Also affects the Strategy Lab (cleaner data) |
+
+**Tests:** 266 backend tests (39 for Market Mind) + 26 gateway tests pass. Website builds with no type errors.
+
+**Live check, Dec 20 (owner's account, real prices, after costs, 0.25% risk, $300):** 12 studies (EUR/USD, GBP/USD, USD/JPY, Gold, Bitcoin, Ethereum × 4 hours and daily). **None proven**: 11 "too few trades", Gold daily "no edge". Market Mind mostly stayed out. Examples on unseen data: Ethereum 4h — Market Mind 0 trades vs the fair rival −19.3R; Ethereum daily — 0 vs −8.9R; Gold daily — −2.4R (25 trades) vs −26.9R; EUR/USD 4h — 0 vs +1.1R. So it avoided most losses but has **not** shown it can make money: no improvement is claimed. Everything shows NO TRADE.
+
+**Known limits:** strict rules mean it rarely trades; with only ~3 years of 4-hour forex history (Twelve Data free plan) few market types reach 20 trades. A market can be re-studied about once a day. Crypto, stocks and funds are buy-only.

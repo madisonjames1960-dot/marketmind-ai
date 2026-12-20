@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrainCircuit, CheckCircle2, ChevronDown, CircleAlert, CircleSlash, Info, Play, Power, RefreshCw, TriangleAlert, XCircle } from "lucide-react";
 import { RulesView } from "@/components/lab/parts";
 import { api } from "@/lib/api";
@@ -369,6 +369,7 @@ export default function MarketMindPage() {
   const [st, setSt] = useState<MindStatus | null>(null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<{ symbol: string; tf: string } | null>(null);
+  const detailRef = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<Tab>("now");
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [running, setRunning] = useState<MindSummary | null>(null);
@@ -432,13 +433,17 @@ export default function MarketMindPage() {
       {!st.twelvedata_connected && <p className="mt-3 flex gap-2 text-xs text-warn"><CircleAlert className="h-4 w-4 shrink-0" />Forex and gold prices aren&apos;t connected on the server, so only crypto can be studied.</p>}
 
       <section className="mt-5" aria-label="Markets">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{st.grid.map((g) => {
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">{st.grid.map((g) => {
           const active = sel?.symbol === g.symbol && sel?.tf === g.timeframe;
           const run = running && running.symbol === g.symbol && running.timeframe === g.timeframe ? running : g.latest;
           return (
-            <button key={`${g.symbol}${g.timeframe}`} onClick={() => { setSel({ symbol: g.symbol, tf: g.timeframe }); setTab("now"); }}
+            <button key={`${g.symbol}${g.timeframe}`} onClick={() => {
+                setSel({ symbol: g.symbol, tf: g.timeframe }); setTab("now");
+                // on a phone the details are far below the cards, so bring them into view
+                if (window.innerWidth < 640) setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+              }}
               className={`rounded-2xl border p-3 text-left transition ${active ? "border-accent bg-accent-soft/40" : "border-line bg-panel hover:border-faint"}`}>
-              <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{g.market}</span><span className="text-[11px] text-faint">{g.timeframe_label}</span></div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2"><span className="text-sm font-medium leading-tight">{g.market}</span><span className="text-[11px] text-faint">{g.timeframe_label}</span></div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {run && ACTIVE.includes(run.status) ? <span className={`rounded-full border px-2 py-0.5 text-[11px] ${TONE.muted}`}>Studying… {run.progress}%</span> :
                   run?.status === "failed" ? <span className={`rounded-full border px-2 py-0.5 text-[11px] ${TONE.down}`}>Study stopped</span> : <Pill v={run?.verdict} />}
@@ -461,7 +466,7 @@ export default function MarketMindPage() {
       </section>
 
       {sel && row && (
-        <section className="mt-6">
+        <section ref={detailRef} className="mt-6 scroll-mt-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div><h2 className="text-lg font-semibold">{row.market} · {row.timeframe_label}</h2>
               <p className="text-xs text-muted">{row.why}</p></div>

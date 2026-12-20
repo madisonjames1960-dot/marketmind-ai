@@ -81,11 +81,22 @@ All belong to an account that belongs to a user (`ON DELETE CASCADE`): removing 
 
 New columns: `user_settings.emergency_stop / emergency_reason / emergency_at / live_max_risk_usd (default 2, max 10) / live_daily_loss_usd (default 5, max 25)`; `connected_accounts.live_unlocked_at`.
 
+## Phase 8 tables (built) — migration `0009` (Market Mind)
+
+| Table | Holds |
+|---|---|
+| `mind_strategies` | The user's own strategies added to the Market Mind library (copied from a confirmed Strategy Lab rule set): key, family, name, version, rules, active flag. The 10 built-in strategies live in code (`app/mind/library.py`). |
+| `mind_runs` | Every study: market, timeframe, settings (costs, risk, library snapshot, `method` version), status/progress, results (verdict and checks, adaptive vs rivals, per-piece results, choice per market type, strategy × market-type matrix, regime check), verdict (`proven`, `not_better`, `no_edge`, `too_few_trades`) and `live_allowed`. **Can't be deleted** (trigger `mind_runs_no_delete`); a check allows `live_allowed` only when the verdict is `proven`. |
+| `mind_activations` | A market + timeframe + account that Market Mind watches (at most 6 at once), last candle checked, last note. |
+| `mind_decisions` | Every decision Market Mind made while watching (idea / no_trade / no_signal / hold / regime change): market type and confidence, the study it used, chosen strategy, summary, link to the idea. **Append-only** (trigger `mind_decisions_no_change`). |
+
+New columns: `user_settings.max_drawdown_pct` (default 5), `max_losing_streak` (3), `losing_streak_pause_hours` (24), `max_open_risk_pct` (0.5); `trade_proposals.mind_activation_id`, and `source` may now be `mind`.
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 8 | `agent_runs` scoring, `strategy_health` |
+| Later | `agent_runs` scoring (AI accuracy) |
 
 ## Retention
 

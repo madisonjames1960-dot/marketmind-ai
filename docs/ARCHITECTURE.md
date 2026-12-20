@@ -205,3 +205,26 @@ Idea (you / AI tool propose_trade / passed strategy)
 - **Gateway trading** (`gateway/mmgw/trade.py` + `brokers/*_trade.py`): three actions only (`open_protected`, `close`, `status`), USDT spot symbols only, buy-only, hard size cap `GATEWAY_MAX_ORDER_USDT` (default 1000), signed requests only, no withdrawal/transfer/margin/futures code. A lost connection during an order is reported as "unknown result" and is never retried; the user is alerted.
 - **The checker** (`app/trading/tick.py`): expires ideas, checks paper trades (crypto every 5 min, others every 15 min to fit the Twelve Data free limit), checks exchange stops and targets, scans switched-on strategies after each candle closes, and warns when the watcher goes offline while real money is unlocked. Runs from the MT5 connector's check-in, the Trading page (`POST /api/trading/refresh`), and the public, rate-limited `GET /api/cron/trading-tick` (no secret; at most once every 50 s).
 - **AI:** one trading tool, `propose_trade`, which only creates an idea. `run_tool` refuses any other trading-permission tool. Chat text never approves anything.
+
+## 12. Market Mind — the adaptive multi-strategy engine (Phase 8)
+
+```
+Past candles (Strategy Lab history; weekend-break candles left out for forex, gold and shares)
+  → market type detector (app/mind/regime.py — plain code, no AI): 10 types + "unclear", with confidence
+  → every strategy in the library × 3 nearby settings simulated with costs (Lab engine; next-open entry, stop first)
+  → each trade tagged with the market type at its signal candle
+  → walk-forward: 8 blocks, last 6 traded one at a time, choices made ONLY from trades that finished before each block
+  → compared on the same unseen blocks with: the best single strategy so far (fair rival), each strategy alone,
+    not trading, buy and hold (not risk-matched) and the hindsight best (not fair, shown for honesty)
+  → verdict: proven only if ≥ 20 trades, profit after costs, wins ≥ 1.2× losses, still profitable with double costs,
+    ≥ 4 of 6 blocks profitable, 95% cautious estimate of the average above zero, AND beats the fair rival
+  → live (only when switched on in "Watch & log"): newest closed candle → market type → that type's choice
+    → its signal → trade idea → the same risk engine as every other idea (§11) → journal + append-only decision log
+```
+
+- **Library** (`app/mind/library.py`): trend following, momentum, breakout, pullback, range, mean reversion, reversal, support/resistance, price action, volatility squeeze. The user can add confirmed Strategy Lab rules (`mind_strategies`) without code changes. Crypto, stocks and funds are buy-only.
+- **Choice rules** (`app/mind/choose.py`): a strategy is used in a market type only with ≥ 20 past trades there, average ≥ +0.05R after costs, wins ≥ 1.2× losses, a 95% cautious estimate above zero and not losing over its last 10 trades. Otherwise NO TRADE. Confidence 0.25–0.6 → half risk; below 0.25, "unclear" or "abnormal" (also big news in the next 4 h / last hour) → NO TRADE.
+- **No quick retuning:** a market can be studied at most about once a day (20 h gap), unless the study method changed (`runner.METHOD_VERSION`). Nothing is promoted automatically: an idea is made only from a `proven` study under 30 days old, for a market the user switched on.
+- **Health** (`app/mind/health.py`): drift of market-type mix (PSI > 0.25 warns), study age (> 14 days warns, > 30 stops ideas), picks lost/new/changed since the last study, live results vs what the study expected.
+- **Extra risk limits** (in `app/trading/risk.py`, used for every idea, not only Market Mind's): max drawdown from the 90-day peak (default 5%), losing streak pause (3 losses → 24 h), max total open risk (default 0.5%; ideas are made smaller to fit or refused). Loosening any of them needs the password.
+- **AI:** read-only tool `get_market_mind`. The AI can explain a study but can never switch Market Mind on or approve anything.
