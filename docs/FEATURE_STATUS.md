@@ -101,7 +101,7 @@
 | Results page: verdict, plain summary, money line with drops, the 4 checks, walk-forward pieces, Monte Carlo spread, costs used, trade list, warnings | ✅ Live-checked Dec 20 on desktop and phone (500 px) |
 | Every test is kept (database blocks deleting) | ✅ Built and tested |
 | Tests run in small steps while the page is open (up to 3 at a time) | ✅ Built and tested |
-| 2 new AI tools (23 total): list tests, explain one test | ✅ Built and tested. ⏳ Not yet live-checked in the AI chat |
+| 2 new AI tools (23 total): list tests, explain one test | ✅ Live-checked Dec 20: the AI Analyst read the EUR/USD test and explained it with the right numbers |
 | Can a strategy trade? | ❌ No. Always research only until Phase 7, whatever the verdict |
 
 **Tests:** 155 backend tests pass (28 new for Phase 5). Website builds with no type errors.
