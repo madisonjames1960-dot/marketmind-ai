@@ -132,7 +132,7 @@ export default function RunPage() {
 
           {res.warnings.length > 0 && (
             <ul className="space-y-2">{res.warnings.map((w, i) => (
-              <li key={i} className="flex gap-2 rounded-xl border border-warn/30 bg-warn/5 p-3 text-sm text-muted"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />{w}</li>
+              <li key={i} className="flex gap-2 rounded-xl border border-warn/30 bg-warn/5 p-3 text-sm text-muted"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />{w.replace(/\.\.$/, ".")}</li>
             ))}</ul>
           )}
 
@@ -158,7 +158,7 @@ export default function RunPage() {
             </div>
           </Card>
 
-          <Card title="Walk-forward test" note={`${res.walk_forward.settings_tried} nearby settings were tried${res.walk_forward.tuned.length ? ` (changing ${res.walk_forward.tuned.join(" and ")})` : ""}. Made money in ${res.walk_forward.profitable_windows} of 6 pieces.`}>
+          <Card title="Walk-forward test" note={`${res.walk_forward.settings_tried} nearby settings were tried${res.walk_forward.tuned.length ? ` (changing ${res.walk_forward.tuned.map((t) => t.replace(/^period /, "length ")).join(" and ")})` : ""}. Made money in ${res.walk_forward.profitable_windows} of 6 pieces.`}>
             <WalkForwardBars wf={res.walk_forward} />
           </Card>
 
@@ -182,7 +182,7 @@ export default function RunPage() {
               <Stat label="Costs paid" value={money(res.summary.costs_paid)} />
             </div>
             <p className="mt-3 text-xs text-faint">Used: spread {s.spread_pct}% and fees {s.fee_pct}% (in and out together), slippage {s.slippage_pct}% each side{s.overnight_pct ? `, overnight ${s.overnight_pct}% a night` : ", no overnight fee"}.
-              {!s.costs_ok && " These are below normal for this market, so the cost check can't pass."} Smallest trade: {s.min_kind === "units" ? `${s.min_value.toLocaleString()} ${s.min_label.includes("ounce") ? "oz" : "units"}` : money(s.min_value)} (usual: {s.min_label}). No leverage.</p>
+              {!s.costs_ok && " These are below normal for this market, so the cost check can't pass."} Smallest trade: {s.min_kind === "units" ? `${s.min_value.toLocaleString()} ${s.min_label.includes("ounce") ? "oz" : "units"}` : money(s.min_value)}. No leverage.</p>
             {(res.skipped.too_small > 0 || res.skipped.bad_stop > 0) && (
               <p className="mt-2 text-xs text-muted">Skipped: {res.skipped.too_small} too small for the account{res.skipped.bad_stop ? `, ${res.skipped.bad_stop} with the stop-loss on the wrong side` : ""}.</p>
             )}
