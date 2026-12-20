@@ -44,7 +44,7 @@ export function SourceRow({ s, onDelete }: { s: Source; onDelete: (s: Source) =>
           <Progress s={s} />
           {s.status === "ready" && (
             <p className="mt-1.5 text-xs text-muted">
-              {s.has_notes ? "Study notes" : "No notes"} · {s.strategies} {s.strategies === 1 ? "strategy" : "strategies"} · {s.chunks} search pieces
+              {s.has_notes ? "Study notes" : "No notes"} · {s.strategies} {s.strategies === 1 ? "strategy" : "strategies"} · {s.chunks} search {s.chunks === 1 ? "piece" : "pieces"}
             </p>
           )}
           {(s.status === "failed" || s.status === "needs_transcript") && s.error && (

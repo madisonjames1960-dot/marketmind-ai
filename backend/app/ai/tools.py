@@ -308,6 +308,20 @@ def search_knowledge_base(ctx: ToolContext, args: dict) -> dict:
     if not has_any:
         return {"results": [], "data_available": False, "note": "The user's Academy library is empty. They can add videos, PDFs and notes on the Academy page."}
     out = search(ctx.db, ctx.user.id, q, limit=min(int(args.get("limit") or 6), 10), source_id=sid)
+    # Each matching source's study notes too, so one search is usually enough to answer.
+    notes = {}
+    for r in out["results"]:
+        if r["source_id"] in notes or len(notes) >= 3:
+            continue
+        src = ctx.db.get(AcademySource, uuid.UUID(r["source_id"]))
+        n = (src.notes or {}) if src else {}
+        if n:
+            pick = lambda k, f="text": [f"{i.get(f)} ({i.get('where')})" if i.get("where") else i.get(f) for i in n.get(k, [])[:12]]
+            notes[r["source_id"]] = {"title": src.title, "summary": n.get("summary"), "trading_rules": pick("trading_rules"),
+                                     "entry_exit": pick("entry_exit_logic"), "risk_principles": pick("risk_principles"),
+                                     "indicator_settings": [f"{i.get('indicator')}: {i.get('settings')}" for i in n.get("indicator_settings", [])[:12]],
+                                     "claims_without_proof": pick("unsupported_claims", "claim")}
+    out["source_notes"] = notes
     return {**out, "how_to_cite": "Name the source title and its location (page or video time) for every point you use.",
             "reminder": "This is the user's study material, not verified fact and not a tested strategy. Your model was not retrained on it."}
 
@@ -444,7 +458,7 @@ TOOLS: list[Tool] = [
          "read", {"type": "object", "properties": {"currency": {"type": "string", "description": "e.g. USD, EUR, GBP"},
                                                     "days": {"type": "integer"}, "min_impact": {"type": "string", "enum": ["High", "Medium", "Low"]}}},
          get_economic_calendar),
-    Tool("search_knowledge_base", "Search the user's own Academy library (YouTube videos, PDFs, notes, CSV summaries they added). Returns passages with the source title and page or video time. Use it whenever the user asks about their videos, books, notes or a strategy they studied.",
+    Tool("search_knowledge_base", "Search the user's own Academy library (YouTube videos, PDFs, notes, CSV summaries they added). Returns passages with the source title and page or video time, plus each matching source's study notes. One search is usually enough: answer from it, and search again only for something clearly different. Use it whenever the user asks about their videos, books, notes or a strategy they studied.",
          "read", {"type": "object", "properties": {"query": {"type": "string"}, "source_id": {"type": "string", "description": "Optional: search one source only"},
                                                     "limit": {"type": "integer"}}, "required": ["query"]}, search_knowledge_base, untrusted_output=True),
     Tool("list_academy_sources", "List what the user has added to the Academy library, with status, short summary and how many strategies were found.",

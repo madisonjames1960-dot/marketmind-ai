@@ -101,7 +101,7 @@ def _make_chunks(db: Session, src: AcademySource) -> int:
 def _finish_reading(db: Session, src: AcademySource) -> None:
     n = _make_chunks(db, src)
     _save_work(src, {})
-    _set(src, "analysing", f"Text ready: {n} search pieces. Writing study notes…", 35)
+    _set(src, "analysing", f"Text ready: {n} search {'piece' if n == 1 else 'pieces'}. Writing study notes…", 35)
 
 
 # ---------------------------------------------------------------- reading

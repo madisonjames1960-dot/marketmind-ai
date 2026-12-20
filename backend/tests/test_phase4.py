@@ -503,3 +503,35 @@ def test_browser_upload_permission_only_covers_this_users_folder(logged_in, fake
     no_csrf = logged_in.post("/api/academy/client-token", json={"type": "blob.generate-client-token", "payload": {"pathname": f"academy/{me}/a.pdf"}},
                              headers={"x-mm-client": ""})
     assert no_csrf.status_code == 403
+
+
+def test_library_search_tool_also_returns_the_sources_notes(logged_in, fake):
+    sid = logged_in.post("/api/academy/sources/youtube", json={"url": "https://youtu.be/abcdefghijk"}).json()["id"]
+    run(logged_in, sid)
+    with SessionLocal() as db:
+        ctx = ToolContext(db=db, user=db.query(User).one())
+        data = run_tool(ctx, "search_knowledge_base", {"query": "stop loss"})["data"]
+        n = data["source_notes"][sid]
+        assert n["title"] == "RSI Bounce Strategy" and "Stop below the swing low. (01:30)" in n["risk_principles"]
+        assert n["claims_without_proof"] == ["Wins 90% of the time (02:10)"]
+
+
+def test_chat_gives_a_real_answer_when_tool_rounds_run_out(logged_in):
+    """After the last allowed tool round, the model is told to answer with what it has (no more tools)."""
+    from app.ai.providers import MAX_TOOL_ROUNDS, OpenAIProvider
+    from app.ai.router import get_provider
+    from app.main import app
+    bodies = []
+
+    def openai(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if body.get("tool_choice") == "none":
+            return httpx.Response(200, json={"choices": [{"message": {"content": "Here is what I found."}}], "usage": {}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": None, "tool_calls": [
+            {"id": f"c{len(bodies)}", "type": "function", "function": {"name": "list_academy_sources", "arguments": "{}"}}]}}], "usage": {}})
+
+    app.dependency_overrides[get_provider] = lambda: OpenAIProvider("k", "gpt-test", 10, httpx.MockTransport(openai))
+    r = logged_in.post("/api/ai/chat", json={"message": "What is in my library?"}).json()
+    assert r["reply"]["content"] == "Here is what I found."
+    assert len(bodies) == MAX_TOOL_ROUNDS + 1 and "no more tool calls" in bodies[-1]["messages"][-1]["content"]

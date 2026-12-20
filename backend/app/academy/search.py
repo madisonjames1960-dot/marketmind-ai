@@ -67,5 +67,5 @@ def search(db: Session, user_id: uuid.UUID, query: str, limit: int = 8, source_i
             link = f"https://www.youtube.com/watch?v={vid}" + (f"&t={r.seconds}s" if r.seconds is not None else "") if vid else None
         results.append({"source_id": str(r.source_id), "source_title": r.title, "source_kind": r.kind, "author": r.author,
                         "location": r.location, "page": r.page, "seconds": r.seconds, "link": link,
-                        "excerpt": r.content[:900], "matched_by": sorted(how.get(cid, []))})
+                        "excerpt": r.content[:1600], "matched_by": sorted(how.get(cid, []))})
     return {"results": results, "mode": "meaning and words" if vec is not None else "words only (the AI isn't connected)"}

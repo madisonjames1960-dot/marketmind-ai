@@ -9,6 +9,9 @@ import httpx
 from app.core.config import Settings
 
 MAX_TOOL_ROUNDS = 6
+# Sent with the last round so the model answers from what it has instead of asking for more tools.
+FINAL_ROUND_NOTE = ("MarketMind note: no more tool calls are possible for this question. Answer now using only the tool results above. "
+                    "Say plainly if something you needed was not found.")
 
 # execute(name, args) -> result dict
 Executor = Callable[[str, dict], dict]
@@ -64,10 +67,12 @@ class AnthropicProvider(Provider):
         convo = list(messages)
         result = ChatResult("", self.name, self.model)
         with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
-            for _ in range(MAX_TOOL_ROUNDS + 1):
+            for i in range(MAX_TOOL_ROUNDS + 1):
                 body = {"model": self.model, "max_tokens": 2000, "system": system, "messages": convo}
                 if spec:
                     body["tools"] = spec
+                    if i == MAX_TOOL_ROUNDS:
+                        body["tool_choice"] = {"type": "none"}
                 data = self._post(client, body)
                 usage = data.get("usage", {})
                 result.input_tokens += usage.get("input_tokens") or 0
@@ -85,6 +90,8 @@ class AnthropicProvider(Provider):
                     out = execute(u["name"], u.get("input") or {})
                     result.tool_calls.append(_summarise_call(u["name"], u.get("input") or {}, out))
                     outputs.append({"type": "tool_result", "tool_use_id": u["id"], "content": json.dumps(out, default=str)[:20000]})
+                if i + 1 == MAX_TOOL_ROUNDS:
+                    outputs.append({"type": "text", "text": FINAL_ROUND_NOTE})
                 convo.append({"role": "user", "content": outputs})
         result.text = "I used several tools but could not finish the answer. Please ask a narrower question."
         return result
@@ -103,10 +110,13 @@ class OpenAIProvider(Provider):
         convo = [{"role": "system", "content": system}, *messages]
         result = ChatResult("", self.name, self.model)
         with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
-            for _ in range(MAX_TOOL_ROUNDS + 1):
+            for i in range(MAX_TOOL_ROUNDS + 1):
                 body = {"model": self.model, "max_tokens": 2000, "messages": convo}
                 if spec:
                     body["tools"] = spec
+                    if i == MAX_TOOL_ROUNDS:
+                        body["tool_choice"] = "none"
+                        body["messages"] = [*convo, {"role": "user", "content": FINAL_ROUND_NOTE}]
                 try:
                     r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
                 except httpx.HTTPError as e:
