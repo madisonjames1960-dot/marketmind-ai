@@ -1,6 +1,7 @@
 """Model switchboard. Providers can be swapped with environment settings —
 no code changes needed. Both providers support tool calling."""
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -8,6 +9,8 @@ from typing import Callable
 import httpx
 
 from app.core.config import Settings
+
+log = logging.getLogger("marketmind")
 
 MAX_TOOL_ROUNDS = 6
 BUSY_STATUSES = (429, 500, 502, 503, 504)
@@ -218,6 +221,7 @@ class GeminiProvider(OpenAIProvider):
                 send = {**body, "model": m}
                 if m not in _NO_REASONING_SETTING:
                     send["reasoning_effort"] = self.REASONING_EFFORT
+                started = monotonic()
                 try:
                     r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=send)
                     if r.status_code == 400 and "reasoning_effort" in send:
@@ -233,7 +237,13 @@ class GeminiProvider(OpenAIProvider):
                     raise ProviderError(f"Could not reach gemini: {type(e).__name__}") from e
                 if r.status_code == 200:
                     self.model = m
-                    return r.json()
+                    data = r.json()
+                    usage = data.get("usage") or {}
+                    log.info("ai call", extra={"extra_fields": {"model": m, "status": 200, "ms": int((monotonic() - started) * 1000),
+                                                "in_tokens": usage.get("prompt_tokens"), "out_tokens": usage.get("completion_tokens"),
+                                                "thinking_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")}})
+                    return data
+                log.info("ai call", extra={"extra_fields": {"model": m, "status": r.status_code, "ms": int((monotonic() - started) * 1000)}})
                 if r.status_code == 404:
                     _MODEL_HEALTH[m] = ("retired", monotonic() + RETIRED_FOR_S)
                 elif r.status_code in BUSY_STATUSES:
