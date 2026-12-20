@@ -1,5 +1,5 @@
 @echo off
-title MarketMind MT5 connector (read-only)
+title MarketMind MT5 connector
 cd /d "%~dp0"
 where py >nul 2>nul
 if %errorlevel% neq 0 (
