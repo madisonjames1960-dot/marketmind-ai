@@ -532,3 +532,22 @@ def test_ai_tools_read_lab_results(logged_in, net):
         assert spec["checks"][1]["status"] in ("passed", "not_passed") and "Lab test" in spec["checks"][1]["note"]
         status = run_tool(ctx, "get_platform_status", {})
         assert status["current_phase"] == 5 and status["strategy_lab"].startswith("live")
+
+
+def test_busy_ai_moves_to_the_next_model_and_the_academy_waits(monkeypatch):
+    seen = []
+
+    def handler(req):
+        model = str(req.url).split("models/")[1].split(":")[0]
+        seen.append(model)
+        if len(seen) == 1:
+            return httpx.Response(503, json={"error": {"message": "This model is currently experiencing high demand."}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]})
+    monkeypatch.setattr(gemini, "HTTP_TRANSPORT", httpx.MockTransport(handler))
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "k")
+    text_, model, _ = gemini.generate([{"text": "hi"}], "system")
+    assert text_ == "ok" and len(seen) == 2 and model == seen[1] != seen[0]
+    monkeypatch.setattr(gemini, "HTTP_TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(503, json={"error": {"message": "busy"}})))
+    with pytest.raises(gemini.GeminiError) as e:
+        gemini.generate([{"text": "hi"}], "system")
+    assert e.value.kind == "busy"

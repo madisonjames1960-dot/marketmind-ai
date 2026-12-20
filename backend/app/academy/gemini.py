@@ -22,7 +22,7 @@ HTTP_TRANSPORT: httpx.BaseTransport | None = None
 class GeminiError(Exception):
     def __init__(self, message: str, kind: str = "error", status: int | None = None):
         super().__init__(message)
-        self.kind = kind  # error | quota | not_found | bad_request | blocked
+        self.kind = kind  # error | quota | busy | not_found | bad_request | blocked
         self.status = status
 
 
@@ -52,12 +52,14 @@ def _post(path: str, body: dict, timeout: float = CALL_TIMEOUT) -> dict:
         msg = (r.json().get("error") or {}).get("message", "")
     except Exception:
         msg = ""
-    kind = {429: "quota", 404: "not_found", 400: "bad_request", 403: "blocked"}.get(r.status_code, "error")
+    kind = {429: "quota", 404: "not_found", 400: "bad_request", 403: "blocked",
+            500: "busy", 502: "busy", 503: "busy", 504: "busy"}.get(r.status_code, "error")
     raise GeminiError(f"Gemini returned status {r.status_code}. {msg[:300]}".strip(), kind, r.status_code)
 
 
 def generate(parts: list[dict], system: str, *, json_out: bool = False, max_tokens: int = 16000, video: bool = False) -> tuple[str, str, dict]:
-    """Returns (text, model used, usage). Tries the next model if Google has retired one."""
+    """Returns (text, model used, usage). Tries the next model if Google has retired one
+    or says a model is too busy right now (status 5xx)."""
     cfg: dict = {"temperature": 0.2, "maxOutputTokens": max_tokens}
     if json_out:
         cfg["responseMimeType"] = "application/json"
@@ -69,8 +71,8 @@ def generate(parts: list[dict], system: str, *, json_out: bool = False, max_toke
         try:
             data = _post(f"models/{m}:generateContent", body)
         except GeminiError as e:
-            if e.kind == "not_found":
-                last = e
+            if e.kind in ("not_found", "busy"):
+                last = e if (last is None or last.kind != "busy") else last
                 continue
             raise
         cands = data.get("candidates") or []
