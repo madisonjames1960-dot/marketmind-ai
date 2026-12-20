@@ -36,11 +36,16 @@ def templates_for(db: Session, user_id: uuid.UUID) -> list[dict]:
     return out
 
 
+# Raised when the way studies are made changes (version 2: weekend-break candles left out for forex, gold and shares).
+# A study made the old way can be redone at once; otherwise a market is studied at most about once a day.
+METHOD_VERSION = 2
+
+
 def new_settings(db: Session, user, symbol: str) -> dict:
     st = user.settings
     c = costs.default_costs(symbol)
     return {"start_money": START_MONEY, "risk_pct": st.risk_per_trade_pct, **c, "min_size": costs.min_size(symbol),
-            "long_only": evidence.long_only(symbol), "library": templates_for(db, user.id)}
+            "long_only": evidence.long_only(symbol), "library": templates_for(db, user.id), "method": METHOD_VERSION}
 
 
 def take_lease(db: Session, run_id: uuid.UUID, user_id: uuid.UUID) -> bool:

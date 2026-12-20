@@ -66,8 +66,9 @@ def judge(s: dict) -> tuple[bool, list[str]]:
         bad.append(f"Losing lately: its last {RECENT} trades averaged {s['recent_mean_r']:+.2f}R.")
     if bad:
         return False, bad
-    return True, [f"{n} past trades here, average {s['mean_r']:+.2f}R after costs, wins {pf:.2f}× losses, "
-                  f"cautious estimate {s['lower_r']:+.2f}R."]
+    wins = "no losing trades" if pf >= 99 else f"wins {pf:.2f}× losses"
+    return True, [f"{n} past trades here, average {s['mean_r']:+.2f}R after costs, {wins}, "
+                  f"cautious estimate {s['lower_r']:+.3f}R per trade."]
 
 
 def suitability(s: dict) -> float:

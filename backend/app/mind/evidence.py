@@ -311,7 +311,7 @@ def verdict(a: dict, rival: dict) -> dict:
          "detail": f"{a.get('trades', 0)} trades."},
         {"label": "Made money after costs", "ok": (a.get("total_r") or 0) > 0, "detail": f"{a.get('total_r', 0):+.2f}R in total."},
         {"label": f"Wins at least {PROFIT_FACTOR_MIN}× losses", "ok": (a.get("profit_factor") or 0) >= PROFIT_FACTOR_MIN,
-         "detail": f"{a.get('profit_factor') or 0:.2f}×."},
+         "detail": "no losing trades." if (a.get("profit_factor") or 0) >= 99 else f"{a.get('profit_factor') or 0:.2f}×."},
         {"label": "Still made money with double costs", "ok": (a.get("total_r_double_costs") or 0) > 0,
          "detail": f"{a.get('total_r_double_costs', 0):+.2f}R."},
         {"label": f"Made money in at least {MIN_GOOD_PIECES} of {WF_TESTED} pieces", "ok": a.get("good_pieces", 0) >= MIN_GOOD_PIECES,

@@ -5,7 +5,7 @@ import { RulesView } from "@/components/lab/parts";
 import { api } from "@/lib/api";
 import { pct, shortDate } from "@/lib/lab";
 import {
-  ACTIVE, R, VERDICT_LABEL, ago, useStudyDriver, type Decision, type GridRow, type Health, type MindStatus, type MindSummary,
+  ACTIVE, PF, R, VERDICT_LABEL, ago, useStudyDriver, type Decision, type GridRow, type Health, type MindStatus, type MindSummary,
   type NowReading, type Results, type RunDetail, type VerdictCode,
 } from "@/lib/mind";
 
@@ -64,7 +64,7 @@ function NowTab({ symbol, tf, types }: { symbol: string; tf: string; types: Reco
   const decisionTone = d.decision === "idea" ? "border-up/30 bg-up/10" : d.decision === "no_signal" ? "border-line bg-panel-2" : "border-warn/30 bg-warn/10";
   return (
     <div className="space-y-4">
-      <Card title="Market type now" note={`From the ${tf === "1day" ? "daily" : tf} candle that closed ${d.candle ? shortDate(d.candle, tf !== "1day") : "—"}. Worked out by plain code from several measurements, no AI.`}
+      <Card title="Market type now" note={`From the last finished ${tf === "1day" ? "daily" : tf} candle${d.candle ? (tf === "1day" ? `, ${shortDate(d.candle, false)}` : `, which started ${shortDate(d.candle, true)}`) : ""}. Worked out by plain code from several measurements, no AI.`}
         right={<button onClick={load} disabled={busy} className={btn}><RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />Refresh</button>}>
         <div className="grid gap-3 sm:grid-cols-4">
           <div className="sm:col-span-2">
@@ -98,7 +98,7 @@ function NowTab({ symbol, tf, types }: { symbol: string; tf: string; types: Reco
                 {c.ok ? <CheckCircle2 className="h-4 w-4 shrink-0 text-up" aria-label="Qualifies" /> : <CircleSlash className="h-4 w-4 shrink-0 text-faint" aria-label="Rejected" />}
               </div>
               <div className="mt-2 flex items-center gap-2"><div className="flex-1"><Bar value={c.suitability} tone={c.ok ? "up" : "accent"} /></div><span className="num w-20 text-right text-xs text-muted">{c.suitability}/100</span></div>
-              <p className="num mt-1 text-[11px] text-faint">{c.trades} past trades · average {R(c.mean_r)} · wins {c.profit_factor ?? "—"}× losses</p>
+              <p className="num mt-1 text-[11px] text-faint">{c.trades} past trades · average {R(c.mean_r)} · {c.profit_factor != null && c.profit_factor >= 99 ? "no losing trades" : `wins ${c.profit_factor ?? "—"}× losses`}</p>
               <ul className="mt-1.5 space-y-0.5">{c.reasons.map((r, i) => <li key={i} className="text-xs leading-relaxed text-muted">{r}</li>)}</ul>
             </li>
           ))}</ul>
@@ -142,7 +142,7 @@ function EvidenceTab({ res, st }: { res: Results; st: MindStatus }) {
                   <td className="num py-2 pr-3 text-right">{r.s.trades ?? 0}</td>
                   <td className={`num py-2 pr-3 text-right ${(r.s.total_r ?? 0) >= 0 ? "text-up" : "text-down"}`}>{R(r.s.total_r ?? 0, 1)}</td>
                   <td className="num py-2 pr-3 text-right">{R(r.s.mean_r)}</td>
-                  <td className="num py-2 pr-3 text-right">{r.s.profit_factor ?? "—"}</td>
+                  <td className="num py-2 pr-3 text-right">{PF(r.s.profit_factor)}</td>
                   <td className="num py-2 pr-3 text-right text-down">{r.s.max_drawdown_r ? `−${r.s.max_drawdown_r.toFixed(1)}R` : "0R"}</td>
                   <td className={`num py-2 text-right ${(r.s.total_r_double_costs ?? 0) >= 0 ? "text-up" : "text-down"}`}>{R(r.s.total_r_double_costs ?? 0, 1)}</td>
                 </tr>

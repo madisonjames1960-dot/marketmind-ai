@@ -86,7 +86,39 @@ def load(db: Session, symbol: str, tf: str, date_from: str | None = None, date_t
     if date_to:
         q = q.where(PriceHistory.t < datetime.fromisoformat(date_to).replace(tzinfo=timezone.utc) + timedelta(days=1))
     rows = db.scalars(q.order_by(PriceHistory.t.desc()).limit(MAX_TEST_CANDLES)).all()
-    return [{"time": _iso(r.t), "open": r.open, "high": r.high, "low": r.low, "close": r.close} for r in reversed(rows)]
+    weekends = tf in TF_SPAN and closes_at_weekends(symbol)
+    return [{"time": _iso(r.t), "open": r.open, "high": r.high, "low": r.low, "close": r.close} for r in reversed(rows)
+            if not (weekends and in_weekend_break(r.t, tf))]
+
+
+def closes_at_weekends(symbol: str) -> bool:
+    """Forex, gold and US shares stop trading over the weekend; crypto doesn't."""
+    m = UNIVERSE_BY_SYMBOL.get(symbol)
+    return bool(m) and m.get("asset_class") != "crypto"
+
+
+def in_weekend_break(t: datetime, tf: str) -> bool:
+    """True for a candle that lies wholly inside the weekend break (Friday 22:00 to Sunday 21:00 UTC).
+    Some price feeds send flat or thin candles for those hours; they aren't real trading and
+    would make the market look calmer than it is, so they are left out."""
+    t = t.astimezone(timezone.utc)
+    wd = t.weekday()
+    if tf == "1day":
+        return wd >= 5
+    ends = t.hour + TF_SPAN[tf].total_seconds() / 3600
+    return wd == 5 or (wd == 6 and ends <= 21) or (wd == 4 and t.hour >= 22)
+
+
+def drop_weekend(candles: list[dict], symbol: str, tf: str) -> list[dict]:
+    """Leaves out weekend-break candles for markets that close at weekends (works on 't' or 'time')."""
+    if tf not in TF_SPAN or not closes_at_weekends(symbol):
+        return candles
+    out = []
+    for c in candles:
+        t = c.get("t") or datetime.fromisoformat(str(c["time"]).replace("Z", "+00:00"))
+        if not in_weekend_break(t, tf):
+            out.append(c)
+    return out
 
 
 def count(db: Session, symbol: str, tf: str) -> int:

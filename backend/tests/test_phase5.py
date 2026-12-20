@@ -373,7 +373,8 @@ def test_full_flow_translate_confirm_test_and_checks_on_the_form(logged_in, net)
     assert done["status"] == "done", done
     detail = logged_in.get(f"/api/lab/runs/{done['id']}").json()
     res = detail["results"]
-    assert res["data"]["candles"] == 1600 and set(res["gates"]) == {"backtest", "costs", "out_of_sample", "walk_forward"}
+    weekdays = sum(1 for i in range(1600) if (datetime(2010, 1, 1) + timedelta(days=i)).weekday() < 5)  # weekend candles are left out for forex
+    assert res["data"]["candles"] == weekdays and set(res["gates"]) == {"backtest", "costs", "out_of_sample", "walk_forward"}
     assert res["warnings"][0].startswith("Tested without: only trade when the trend is clear")
     assert detail["settings"]["costs_ok"] is True and detail["settings"]["spread_pct"] == 0.02 and detail["tests_of_this_strategy"] == 1
     assert "past prices don't promise" in detail["disclaimer"]

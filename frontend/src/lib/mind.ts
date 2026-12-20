@@ -110,6 +110,12 @@ export function useStudyDriver(run: MindSummary | null, onUpdate: (r: MindSummar
   }, [run]);
 }
 
+/** Wins ÷ losses as a person reads it: 99 is the cap the backend uses when there were no losing trades. */
+export function PF(pf: number | null | undefined) {
+  if (pf == null) return "—";
+  return pf >= 99 ? "no losses" : String(pf);
+}
+
 export function R(n: number | null | undefined, digits = 2) {
   if (n === null || n === undefined) return "—";
   return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(digits)}R`;

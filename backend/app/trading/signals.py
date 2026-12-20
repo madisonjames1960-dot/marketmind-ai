@@ -20,6 +20,7 @@ from app.market.sources import SourceError
 from app.market.universe import UNIVERSE_BY_SYMBOL
 from app.models import BacktestRun, ConnectedAccount, StrategyActivation, TradePosition, TradeProposal, User
 from app.strategy import costs as C
+from app.strategy import data as history
 from app.strategy import engine, indicators
 from app.strategy import rules as R
 from app.trading import journal, markets
@@ -147,7 +148,7 @@ def recent_candles(db: Session, symbol: str, tf: str, need: int, now: datetime |
     else:
         if market.take_twelve_credits(db, 1) < 1:
             raise SourceError("The free price limit for this minute is used up.")
-        candles = sorted(_twelve(m, tf, min(5000, need + 10)), key=lambda c: c["t"])
+        candles = history.drop_weekend(sorted(_twelve(m, tf, min(5000, need + 10)), key=lambda c: c["t"]), symbol, tf)
     closed = [c for c in candles if c["t"] + TF_SPAN[tf] <= now]
     return [{"time": _iso(c["t"]), "open": c["open"], "high": c["high"], "low": c["low"], "close": c["close"]} for c in closed]
 

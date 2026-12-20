@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.db import SessionLocal, engine as db_engine
-from app.mind import choose, evidence, health, library as L, live, regime
+from app.mind import choose, evidence, health, library as L, live, regime, runner
 from app.models import MindDecision, MindRun, PortfolioSnapshot, TradePosition, TradeProposal, User
 from app.strategy import data, engine, indicators, rules as R
 from app.trading import prices, risk, service as T, signals, tick
@@ -515,3 +515,53 @@ def test_ai_tool_reads_the_saved_study_only(logged_in):
         out = run_tool(ToolContext(db=db, user=me(db)), "get_market_mind", {"market": "eur/usd", "timeframe": "4h"})
         assert out["market"] == "EURUSD" and out["may_suggest_trades"] is True
         assert out["choice_by_market_type"]["Sideways range"]["chosen"] == "NO TRADE"
+
+
+def test_page_reading_refreshes_when_a_new_study_finishes(logged_in, market, monkeypatch):
+    fake_reading(monkeypatch)
+    fake_signal(monkeypatch)
+    with SessionLocal() as db:
+        first = live.now_cached(db, me(db), "EURUSD", "4h", now=NOW)
+        db.commit()
+    assert first["study"] is None and first["cached"] is False
+    with SessionLocal() as db:
+        again = live.now_cached(db, me(db), "EURUSD", "4h", now=NOW)
+    assert again["cached"] is True
+    run_id = fake_study(verdict="not_better")
+    with SessionLocal() as db:
+        after = live.now_cached(db, me(db), "EURUSD", "4h", now=NOW)
+    assert after["cached"] is False and after["study"]["id"] == run_id
+    assert "did not prove an edge" in after["decision_text"]
+
+
+def test_study_made_the_old_way_can_be_redone_at_once(logged_in, market):
+    def add(settings):
+        with SessionLocal() as db:
+            db.add(MindRun(user_id=me(db).id, symbol="BTC-USD", timeframe="1day", settings=settings, status="done", progress=100,
+                           meta={}, results={}, verdict="no_edge", live_allowed=False, finished_at=datetime.now(timezone.utc) - timedelta(hours=1)))
+            db.commit()
+    add({"method": runner.METHOD_VERSION})
+    assert logged_in.post("/api/mind/runs", json={"symbol": "BTC-USD", "timeframe": "1day"}).status_code == 409
+    add({})  # newest study made before the method changed
+    r = logged_in.post("/api/mind/runs", json={"symbol": "BTC-USD", "timeframe": "1day"})
+    assert r.status_code == 201, r.text
+    with SessionLocal() as db:
+        assert db.get(MindRun, uuid.UUID(r.json()["id"])).settings["method"] == runner.METHOD_VERSION
+
+
+def test_weekend_break_candles_are_left_out_for_markets_that_close():
+    from app.strategy import data as D
+    utc = timezone.utc
+    fri_21, fri_22 = datetime(2026, 12, 18, 21, tzinfo=utc), datetime(2026, 12, 18, 22, tzinfo=utc)
+    sat, sun_12, sun_20, mon = (datetime(2026, 12, 19, 8, tzinfo=utc), datetime(2026, 12, 20, 12, tzinfo=utc),
+                                datetime(2026, 12, 20, 20, tzinfo=utc), datetime(2026, 12, 21, 0, tzinfo=utc))
+    assert not D.in_weekend_break(fri_21, "1h") and D.in_weekend_break(fri_22, "1h")
+    assert D.in_weekend_break(sat, "4h") and D.in_weekend_break(sun_12, "4h")
+    assert not D.in_weekend_break(sun_20, "4h")          # holds the Sunday open
+    assert D.in_weekend_break(sun_20, "1h")              # 20:00 to 21:00 is still closed
+    assert not D.in_weekend_break(mon, "1day") and D.in_weekend_break(sat, "1day")
+    candles = [{"t": t, "close": 1.0} for t in (fri_21, sat, sun_12, sun_20, mon)]
+    assert [c["t"] for c in D.drop_weekend(candles, "EURUSD", "4h")] == [fri_21, sun_20, mon]
+    assert len(D.drop_weekend(candles, "BTC-USD", "4h")) == 5     # crypto trades all weekend
+    timed = [{"time": c["t"].isoformat(), "close": 1.0} for c in candles]
+    assert len(D.drop_weekend(timed, "XAUUSD", "4h")) == 3

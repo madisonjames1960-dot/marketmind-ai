@@ -136,12 +136,15 @@ def assess(db: Session, user: User, symbol: str, tf: str, candles: list[dict], n
 
 
 def now_cached(db: Session, user: User, symbol: str, tf: str, now: datetime | None = None) -> dict:
-    """For the page: the reading, re-worked out once per candle at most (each fresh read costs one price call)."""
+    """For the page: the reading, re-worked out once per candle at most (each fresh read costs one price call).
+    A newer finished study always forces a fresh reading, so the decision never shows an old study."""
     now = now or utcnow()
     key = f"now:{user.id}:{symbol}:{tf}"
     row = db.get(MarketCache, ("mind", key))
     span = signals.TF_SPAN[tf]
-    if row and row.payload.get("candle"):
+    run = latest_run(db, user.id, symbol, tf)
+    run_id = str(run.id) if run else None
+    if row and row.payload.get("candle") and ((row.payload.get("study") or {}).get("id")) == run_id:
         last = datetime.fromisoformat(row.payload["candle"].replace("Z", "+00:00"))
         if now < last + span + span + signals.SETTLE and now - row.fetched_at < span:
             return {**row.payload, "cached": True}

@@ -140,7 +140,8 @@ def new_run(body: NewRun, request: Request, user: User = Depends(get_current_use
         return summary(running)
     last = live.latest_run(db, user.id, body.symbol, body.timeframe)
     now = datetime.now(timezone.utc)
-    if last and last.finished_at and now - last.finished_at < MIN_GAP:
+    same_method = last is not None and (last.settings or {}).get("method") == runner.METHOD_VERSION
+    if last and last.finished_at and same_method and now - last.finished_at < MIN_GAP:
         raise HTTPException(409, f"This market's study was updated {int((now - last.finished_at).total_seconds() // 3600)} hours ago. "
                             "Studies can be updated about once a day, so a few new trades never retune anything.")
     active = db.scalar(select(func.count()).select_from(MindRun).where(MindRun.user_id == user.id,
