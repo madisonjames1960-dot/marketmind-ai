@@ -27,10 +27,11 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 ## How it is built
 - **frontend/**: Next.js 16 + React 19 + Tailwind 4 + TypeScript 5 + lucide icons + Geist font. Dark charcoal/navy, controlled purple accent (`--color-accent #8b7cf6`). The website proxies `/api/*` to the backend (`next.config.ts` rewrites) so the login cookie stays first-party. All API calls go through `src/lib/api.ts` (sends `x-mm-client: web`, needed for CSRF protection).
 - **backend/**: FastAPI + SQLAlchemy 2 + Alembic + psycopg 3. Modular monolith: `auth`, `settings_api`, `ai` (orchestrator, providers, tools), `market` (universe, sources, analytics, service), `research` (news/web/social sources), `intelligence` (calendar, sentiment, scoring, report, jobs), `academy` (gemini, blob, extract, analyse, pipeline, search, router), `dashboard`.
+- `strategy` module (Phase 5) — see the Phase 5 section below.
 - `backend/vercel.json` sets `maxDuration: 300` for `index.py` in code (added 19 Dec after a 60-second timeout) and holds the two crons.
-- Migrations: `backend/alembic/versions/0001…0005`. Always add a new numbered migration; test `upgrade` → `downgrade -1` → `upgrade`.
+- Migrations: `backend/alembic/versions/0001…0006`. Always add a new numbered migration; test `upgrade` → `downgrade -1` → `upgrade`.
 - Sessions: random token in httpOnly cookie, only its SHA-256 stored. Passwords Argon2. 5 wrong logins → 15 min lock. `audit_events` is append-only (DB trigger).
-- AI: provider switchboard (Gemini via OpenAI-compatible endpoint with model fallback; Anthropic; OpenAI). Tool loop up to 6 rounds. 21 tools. Each reply stores which tools ran. Setup mode when no key.
+- AI: provider switchboard (Gemini via OpenAI-compatible endpoint with model fallback; Anthropic; OpenAI). Tool loop up to 6 rounds. 23 tools. Each reply stores which tools ran. Setup mode when no key.
 
 ## The three rules the owner set — never break them
 1. **Market intelligence is independent of trading.** Research/scoring covers the whole universe (`backend/app/market/universe.py`, 53 markets) via market-data sources, never via broker accounts. `market/` and `research/` code must never import broker/execution/order code (a test enforces this).
@@ -44,8 +45,8 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 | 2 Market research (universe, Coinbase/Twelve Data/Finnhub/DexScreener/GoPlus, news, web search, reliability labels, Intelligence page) | ✅ live |
 | 3 Weekly intelligence (7-part 100-pt score, regimes, calendar, 15-section report, Vercel cron, alerts, Outlook page) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
 | 4 Research Academy | ✅ live (see FEATURE_STATUS for what still needs a live check) |
-| **5 Strategy Lab (backtests with costs, walk-forward, Monte Carlo)** | **NEXT** |
-| 6 Broker connections (MT5, Binance, Coinbase Advanced, IBKR; read-only + paper first; encrypted credentials; never withdrawal permission) | not started |
+| 5 Strategy Lab (backtests with costs, unseen data, walk-forward, Monte Carlo) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
+| **6 Broker connections (MT5, Binance, Coinbase Advanced, IBKR; read-only + paper first; encrypted credentials; never withdrawal permission)** | **NEXT** |
 | 7 Trading + risk engine + emergency stop + journal | not started |
 | 8 Optimisation (strategy health, confidence calibration) | not started |
 
@@ -59,8 +60,15 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - AI chat (Phase 1 code, small change in Phase 4): on the last tool round it is told to answer from what it has (no more tools), and a busy reply from the AI service (429/5xx) is retried twice (2 s, 5 s); Gemini then moves to the next model in its list.
 - Tests: `backend/tests/test_phase4.py` (30 tests) with a fake Gemini/oEmbed/Blob (`httpx.MockTransport`) and a hand-built PDF.
 
-## Phase 5 — Strategy Lab (next)
-Backtests with real fees, spreads and slippage; out-of-sample and walk-forward; Monte Carlo. Input = `strategy_specs` that pass "rules complete" (and CSV data from the Academy where useful). Results must fill gates 2–5 in `analyse.GATES`; keep `can_trade` false until Phase 7. Plan it with the owner first.
+## Phase 5 — Strategy Lab (built 20 Dec)
+- Code in `backend/app/strategy/`, website pages `frontend/src/app/app/strategy/` (list, `[id]` strategy, `runs/[id]` results), parts in `src/components/lab/`, types in `src/lib/lab.ts`. API prefix `/api/lab`. Migration `0006` (`price_history`, `strategy_rules`, `backtest_runs` + no-delete trigger).
+- **Rules** = fixed building blocks (`rules.py`: indicators SMA/EMA/RSI/ATR/MACD/Bollinger/highest/lowest/stochastic/ADX, price, hour, weekday; compare and cross; stop/target/trail/time exit; long/short/both; timeframes 1h/4h/1day). Gemini only suggests JSON (`translate.py`, 30 a day per user, logged in `model_invocations` as `lab_translate`); `validate()` rejects anything else; the user confirms. User-written rules are confirmed when saved. Rules carry a fingerprint of the form; when the form changes, the rules and old tests show "out of date".
+- **Data** (`data.py`): Twelve Data `time_series` (5,000 candles, UTC, 1 credit via `service.take_twelve_credits`), Coinbase candles paged backwards (1h up to 10,000, daily 3,000), 4h built from 1h. Saved in `price_history`, fresh for 20 hours (`market_cache` kind `lab_history`). Unfinished candles are dropped on download and on load. Crosses like EUR/GBP also download a daily conversion price (previous day's close is used). CSV files come from the Academy's stored original (`parse_csv`: MT5, ISO, unix).
+- **Engine** (`engine.py`): signal on close, enter next open, stop before target on the same candle, gaps exit at the open; costs = spread + fee (round trip) + slippage each side + optional overnight; size from risk % and stop distance; smaller than the broker minimum (`costs.min_size`) → skipped and counted; no leverage (`max_leverage 1.0`).
+- **Checks** (`gates`): backtest (≥ 30 trades, profit > 0, profit factor ≥ 1.2); costs (profitable at normal costs, and costs not lowered; 2× costs shown); unseen data (last 30%, ≥ 10 trades and profit); walk-forward (8 blocks, last 6 tested, 9 nearby settings ±25% picked on earlier data, training trades must finish before each piece starts; pass = combined profit and ≥ 4 of 6 profitable). Monte Carlo (1,000 seeded reshuffles) is a warning only. Verdicts: `passed`, `mixed`, `failed`, `too_few_trades`. Results fill gates 2–5 in `academy/analyse.gates` (phase-7 gates show "not available"); `can_trade` stays false.
+- Tests run step by step while the results page is open (`POST /api/lab/runs/{id}/process`, lease in `meta.lease_until`), at most 3 running per user. Risk % can't be above the user's own risk limit in Settings.
+- AI tools: `list_backtests`, `get_backtest_result` (`untrusted_output`).
+- Tests: `backend/tests/test_phase5.py` (28 tests) with fake Twelve Data/Coinbase/Gemini.
 
 ## Known limits and gotchas
 - Academy work only moves forward while an Academy page is open (no background worker on Vercel Hobby). It resumes when the page is opened again.
@@ -70,11 +78,16 @@ Backtests with real fees, spreads and slippage; out-of-sample and walk-forward; 
 - Fundamental & macro score part is **not measured** (no macro source). Adding FRED (free key) would let it be measured — ask the owner first.
 - Reddit not connected (optional free app keys). X is paid — not connected.
 - Vercel Hobby cron runs at most once per day per job; two jobs at 06:00 and 06:20 UTC (07:00 and 07:20 Lagos) — after New York midnight, when the calendar feed switches weeks (`backend/vercel.json`).
+- **Backtests can't be deleted** (database trigger) — by design, so results can't be hidden. Only deleting the user account removes them.
+- The owner's Academy has an example note "Example: moving average cross (Strategy Lab check)" and one EUR/USD daily test from the Dec 20 live check (verdict Failed). He can delete the note; its test stays.
+- Retrying an Academy source rebuilds its strategy forms, so Lab rules for those forms are lost (tests are kept and still show their own copy of the rules).
+- Gemini sometimes answers 503 "busy" or is slow: `academy/gemini.py` moves to the next model on busy/not found, and the Academy pipeline waits and retries on busy/timeout.
+- Twelve Data free plan gives at most 5,000 candles per download: about 19 years of daily, 3 years of 4-hour, 10 months of hourly forex.
 - Render/Supabase free slots are used by other projects — don't create databases there.
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (127 tests must pass).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (155 tests must pass).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site, with the owner signing in through the app's secure sign-in form.

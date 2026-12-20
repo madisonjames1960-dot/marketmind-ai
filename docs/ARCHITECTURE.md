@@ -70,7 +70,7 @@ The backend is **one app** split into clear sections. This keeps hosting cheap a
 | `research` | Web search, news, social media, source checking | 2 ✅ |
 | `intelligence` | Weekly report, 100-point market scores, market mood (regime) | 3 ✅ |
 | `academy` | YouTube links, PDFs, notes, CSV → study notes, strategy forms, searchable library | 4 ✅ |
-| `strategy` | Backtesting and strategy testing | 5 |
+| `strategy` | Strategy Lab: testable rules, past prices, backtests with costs, walk-forward, Monte Carlo | 5 ✅ |
 | `brokers` | Broker connections (read-only first) | 6 |
 | `risk` | Risk engine — the safety guard. **No AI inside it.** | 7 |
 | `execution` | Sends orders — only after risk engine says yes | 7 |
@@ -141,7 +141,16 @@ Add (YouTube link / file / pasted text)
 - Originals live in a **private** Blob store. Files ≤ 4 MB go through the backend; bigger files go straight from the browser to Blob with a 10-minute permission signed by the backend for `academy/<user id>/` only. The store key never reaches the browser.
 - The AI model is never trained on the library. The chat reads it through tools when asked.
 
-## 9. Hosting (free to start)
+## 9. The Strategy Lab (Phase 5)
+
+- Code: `backend/app/strategy/` — `rules.py` (building blocks, checking, plain sentences), `indicators.py` (pure Python), `engine.py` (simulation, checks, walk-forward, Monte Carlo, verdict), `costs.py`, `data.py` (downloads, CSV), `translate.py` (Gemini → rules JSON), `runner.py` (step-by-step work), `service.py`, `router.py` (`/api/lab/...`).
+- **No AI code runs.** The AI only fills in fixed building blocks as JSON; `rules.validate()` rejects anything else. The user confirms the rules before a test.
+- **No peeking ahead:** decisions use closed candles only; trades fill at the next candle's open; if a candle touches both stop and target, the stop counts; unfinished candles are never saved or used.
+- **Step-by-step work** like the Academy: the results page calls `POST /api/lab/runs/{id}/process`; one step downloads one batch of prices or runs the full test. A lease (`meta.lease_until`) stops two tabs working on one test. Twelve Data downloads share the 8-per-minute counter.
+- Results fill checks 2–5 of the strategy form (`academy/analyse.gates`). Trading stays off: `can_trade` is false until Phase 7.
+- Rule 1 holds: `strategy/` uses market data only, never broker or order code.
+
+## 10. Hosting (free to start)
 
 | Part | Where | Cost |
 |---|---|---|

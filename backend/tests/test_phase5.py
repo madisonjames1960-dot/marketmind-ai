@@ -561,3 +561,15 @@ def test_unfinished_candles_are_left_out():
     assert len(D.closed_only(day, "1day", now)) == 1
     hours = [{"t": now.replace(minute=0) - timedelta(hours=1)}, {"t": now.replace(minute=0)}]
     assert len(D.closed_only(hours, "1h", now)) == 1
+
+
+def test_strategy_lab_has_no_path_to_orders():
+    """Rule 1 for the Lab: tests use market data only, never broker or order code."""
+    import ast
+    import pathlib
+    for f in pathlib.Path("app/strategy").glob("*.py"):
+        for node in ast.walk(ast.parse(f.read_text())):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                mods = [node.module or ""] if isinstance(node, ast.ImportFrom) else [a.name for a in node.names]
+                for mod in mods:
+                    assert not any(w in mod for w in ("execution", "broker", "orders", "app.risk")), f"{f}: {mod}"

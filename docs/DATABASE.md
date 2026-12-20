@@ -47,11 +47,20 @@ Economic calendar events are cached in `market_cache` (2 hours) and copied into 
 
 All three belong to a user (`ON DELETE CASCADE`). Deleting a source deletes its chunks and strategies, and the backend deletes its stored original first. The `vector` extension is installed by the migration (`CREATE EXTENSION IF NOT EXISTS vector`).
 
+## Phase 5 tables (built) — migration `0006`
+
+| Table | Holds |
+|---|---|
+| `price_history` | Past candles saved for testing: symbol, timeframe (`1h`, `4h`, `1day`, or `rate` for conversion prices), time, open, high, low, close, volume. One row per (symbol, timeframe, time); new downloads update old rows. Shared by all users (market data, not personal). |
+| `strategy_rules` | Testable rules for a strategy form, in versions: the rules JSON (fixed building blocks), the parts that can't be tested, assumptions, who made them (`ai` or `user`), when the user confirmed them, and a fingerprint of the form so the Lab can tell when the form changed. A test can only use confirmed rules. |
+| `backtest_runs` | Every test: market, timeframe or file, dates, settings (start money, risk %, costs, smallest trade, and a full copy of the rules used), status and progress, the results JSON (summary, trades, money line, 4 gates, walk-forward pieces, Monte Carlo, warnings) and the verdict. |
+
+`strategy_rules` and `backtest_runs` belong to a user (`ON DELETE CASCADE`). A run's links to its strategy form and rules are `ON DELETE SET NULL`, so deleting an Academy source keeps its tests (they hold their own copy of the rules). **Tests can't be deleted:** a database trigger (`trg_backtest_runs_no_delete`) blocks deleting a run unless its owner's account is being deleted.
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 5 | `strategy_definitions`, `strategy_versions`, `backtest_runs`, `backtest_trades` |
 | 6 | `connected_accounts`, `encrypted_credentials` (encrypted with a key kept outside the database), `account_permissions` |
 | 7 | `trade_proposals`, `orders` (with unique idempotency key to block duplicate orders), `fills`, `positions`, `paper_orders`, `portfolio_snapshots`, `risk_limits`, `risk_events`, `trade_journal` (append-only) |
 | 8 | `agent_runs` scoring, `strategy_health` |

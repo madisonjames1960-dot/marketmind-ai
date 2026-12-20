@@ -1,4 +1,4 @@
-# Feature Status — Phase 4 (20 Dec 2026)
+# Feature Status — Phase 5 (20 Dec 2026)
 
 | Feature | Status |
 |---|---|
@@ -17,7 +17,7 @@
 | Model call log (provider, model, time, tokens, errors) | ✅ Fully implemented |
 | Mobile layout (bottom menu, "More" sheet, chat drawer) | ✅ Fully implemented |
 | Docker file | ⚠️ Written, not build-tested (Docker isn't running in the build workspace) |
-| Strategy Lab, Brokers, Trading, Risk engine, Journal | ❌ Phases 5–7 |
+| Brokers, Trading, Risk engine, Journal | ❌ Phases 6–7 |
 
 ## Phase 2 — Market Research
 
@@ -73,7 +73,7 @@
 | Private Vercel Blob store keeps originals; browser upload for files over 4 MB uses a short-lived permission for the user's own folder only; deleting a source deletes its file | ✅ Live-checked Dec 20: a 1 KB PDF and a 5 MB PDF both uploaded, were read and became Ready; delete removed the stored file |
 | Study notes: summary, key ideas, trading rules, indicator settings, entry/exit, risk principles, claims without proof, markets — each with page or video time | ✅ Built and tested (fake Gemini) |
 | Strategy forms: 10 parts, missing parts marked "Missing", completeness % by code, unverified claimed results shown separately, you can fill in or correct parts | ✅ Built and tested |
-| 7 checks before a strategy could trade; only "rules complete" can pass now; status is always research only (database check) | ✅ Built and tested |
+| 7 checks before a strategy could trade; "rules complete" is checked here, checks 2–5 come from the Strategy Lab; status is always research only (database check) | ✅ Built and tested |
 | Search: by meaning (Gemini embeddings + pgvector) and by words (Postgres full text), merged; works with words only if the AI is down | ✅ Built and tested |
 | 3 AI tools (21 total): search library with citations, list sources, show strategy form; outputs marked as untrusted | ✅ Built and tested |
 | Work is done in small steps while the Academy page is open (each step under the 120-second website limit); free AI limit → waits and retries | ✅ Built and tested |
@@ -83,3 +83,27 @@
 
 **Live check, Dec 20 (signed in as the owner):** YouTube video, pasted note, small and 5 MB PDF, strategy forms, library search and AI Analyst answers with page/time citations all worked. Two fixes came out of it: the AI now answers from what it found when it runs out of tool rounds, and it retries when Google's AI says it is busy (it returned "503 busy" once). Test items were deleted afterwards; the stop-loss video was kept as an example.
 **Still to check:** the first scheduled weekly report (Sunday Dec 20, 06:00 and 06:20 UTC) should appear on the Weekly Outlook page.
+
+
+## Phase 5 — Strategy Lab
+
+| Feature | Status |
+|---|---|
+| Strategy Lab page: strategies with complete rules, their latest test and verdict; links from the Academy | ✅ Built and tested, live-checked Dec 20 |
+| Rules in fixed building blocks (indicators, compare, crosses above/below, stop-loss, take-profit, trailing stop, time exit, trading hours/days). No AI-written code ever runs | ✅ Built and tested |
+| "Write rules with AI": Gemini turns the strategy form into building blocks; code checks them; parts it can't test are listed; you read and confirm before testing. You can also write or edit the rules yourself | ✅ Live-checked Dec 20 (moving average cross example) |
+| Past prices: forex, gold and other Twelve Data markets (up to 5,000 candles, daily / 4 hours / 1 hour), crypto from Coinbase (1 hour, 4 hours built from 1 hour, daily), saved and reused for 20 hours; unfinished candles left out | ✅ Twelve Data live-checked Dec 20 (EUR/USD daily, 5,000 candles from 2008). ⏳ Coinbase not yet live-checked |
+| Test on your own CSV price file from the Academy (MT5 export, normal date/time, or unix time) | ✅ Built and tested. ⏳ Not yet live-checked |
+| Test engine: signal on candle close, trade at next open, stop checked before target, gaps filled at the open, costs on every trade (spread + fee + slippage, optional overnight), size from your risk %, trades too small for the account skipped, no leverage, non-USD prices converted with the previous day's rate | ✅ Built and tested |
+| 4 checks: backtest (≥ 30 trades, profit, profit factor ≥ 1.2), costs (profitable at normal costs, 2× costs shown), unseen data (last 30%), walk-forward (8 blocks, 6 tested pieces, nearby settings ±25%, needs 4 of 6 profitable) | ✅ Built and tested |
+| Monte Carlo (1,000 reshuffles, warning only) | ✅ Built and tested |
+| Verdict: Passed / Mixed / Failed / Too few trades. Results fill checks 2–5 on the strategy form; a test older than the current rules is shown as out of date | ✅ Built and tested |
+| Results page: verdict, plain summary, money line with drops, the 4 checks, walk-forward pieces, Monte Carlo spread, costs used, trade list, warnings | ✅ Live-checked Dec 20 on desktop and phone (500 px) |
+| Every test is kept (database blocks deleting) | ✅ Built and tested |
+| Tests run in small steps while the page is open (up to 3 at a time) | ✅ Built and tested |
+| 2 new AI tools (23 total): list tests, explain one test | ✅ Built and tested. ⏳ Not yet live-checked in the AI chat |
+| Can a strategy trade? | ❌ No. Always research only until Phase 7, whatever the verdict |
+
+**Tests:** 155 backend tests pass (28 new for Phase 5). Website builds with no type errors.
+
+**Live check, Dec 20 (signed in as the owner):** an example note "Example: moving average cross (Strategy Lab check)" was added to the Academy, the AI wrote correct rules (EMA 20/50 cross, 2× ATR stop, 2R target), and one test ran on EUR/USD daily with $10,000 and 0.25% risk: 5,000 real candles, 54 trades, +0.35%, profit factor 1.04, verdict **Failed** (backtest and walk-forward checks failed, costs and unseen-data checks passed). This test stays forever by design. Fixes that came out of it: Google's AI said "busy" (503) and timed out, so the app now moves to the next Gemini model and retries; some layout and wording fixes on phone.
