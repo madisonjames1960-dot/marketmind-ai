@@ -32,6 +32,8 @@ def no_real_waits(monkeypatch):
     from app.ai import providers
     monkeypatch.setattr(providers, "sleep", lambda seconds: None)
     providers.reset_model_health()
+    # Tests use a fixed model list; asking Google which models exist is tested on its own.
+    providers._AVAILABLE = (None, float("inf"))
 
 
 @pytest.fixture(autouse=True)

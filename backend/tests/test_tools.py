@@ -378,3 +378,28 @@ def test_slow_model_counts_as_busy():
 
     p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
     assert p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {}).text == "ok from gemini-2.5-flash"
+
+
+def test_gemini_asks_which_models_exist_skips_gone_ones_and_adds_newer_flash():
+    from app.ai import providers
+    from app.ai.providers import GeminiProvider
+    providers._AVAILABLE = None
+    tried, gets = [], []
+
+    def handler(req):
+        if req.method == "GET":
+            gets.append(str(req.url))
+            return httpx.Response(200, json={"data": [{"id": "models/gemini-3.9-flash"}, {"id": "models/gemini-3.6-flash"},
+                                                      {"id": "models/gemini-3.9-flash-image"}, {"id": "models/gemini-3.9-flash-lite"},
+                                                      {"id": "models/text-embedding-9"}]})
+        m = json.loads(req.content)["model"]
+        tried.append(m)
+        return httpx.Response(503, json={"error": "busy"}) if m == "gemini-3.6-flash" else \
+            httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {m}"}}]})
+
+    p = GeminiProvider("k", "gemini-2.5-flash", 60, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
+    # 2.5 and 3.8 are not offered any more, so they are never tried; the newer plain flash model is used after 3.6
+    assert tried == ["gemini-3.6-flash", "gemini-3.9-flash"] and r.text == "ok from gemini-3.9-flash"
+    p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
+    assert len(gets) == 1  # asked once, then remembered

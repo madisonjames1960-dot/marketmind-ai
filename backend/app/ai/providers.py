@@ -220,7 +220,19 @@ def _read_stream(r: httpx.Response, on_text: Callable[[str], None]) -> dict:
     return {"choices": [{"message": {"content": "".join(text) or None, "tool_calls": tool_calls or None}}], "usage": usage}
 
 
+_AVAILABLE: tuple[list[str] | None, float] | None = None  # (model names Google lists for this key, until)
+
+
+def _is_plain_flash(name: str) -> bool:
+    """A normal Gemini flash chat model (not image, speech, live, preview-only extras or embeddings)."""
+    n = name.lower()
+    return n.startswith("gemini-") and "flash" in n and not any(
+        w in n for w in ("image", "tts", "audio", "live", "embedding", "exp", "thinking", "8b", "lite"))
+
+
 def reset_model_health() -> None:
+    global _AVAILABLE
+    _AVAILABLE = None
     _MODEL_HEALTH.clear()
     _EFFORT_STEP.clear()
 
@@ -241,9 +253,33 @@ class GeminiProvider(OpenAIProvider):
     def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
         super().__init__(api_key, model, min(timeout, self.CALL_TIMEOUT), transport)
 
-    def _order(self) -> list[str]:
+    STREAM_START_TIMEOUT = 15.0  # a streamed answer that hasn't started in this time counts as busy (a healthy one starts in seconds)
+
+    def _available(self, client: httpx.Client) -> list[str] | None:
+        """The chat models this key can use, asked once per warm server (None if Google wouldn't say)."""
+        global _AVAILABLE
+        if _AVAILABLE is not None and _AVAILABLE[1] > monotonic():
+            return _AVAILABLE[0]
+        names: list[str] | None = None
+        try:
+            r = client.get(f"{self.base_url}/models", headers={"authorization": f"Bearer {self.api_key}"}, timeout=10)
+            if r.status_code == 200:
+                names = sorted({str(m.get("id", "")).removeprefix("models/") for m in r.json().get("data") or []} - {""})
+        except (httpx.HTTPError, ValueError):
+            names = None
+        _AVAILABLE = (names, monotonic() + (RETIRED_FOR_S if names else BUSY_FOR_S))
+        log.info("gemini models", extra={"extra_fields": {"models": [n for n in (names or []) if "gemini" in n]}})
+        return names
+
+    def _order(self, client: httpx.Client | None = None) -> list[str]:
         now = monotonic()
         models = [self.model] + [m for m in self.FALLBACK_MODELS if m != self.model]
+        names = self._available(client) if client is not None else None
+        if names:
+            # skip models Google no longer offers, and add any newer plain "flash" chat models it does offer
+            listed = [m for m in models if m in names]
+            newer = sorted((n for n in names if _is_plain_flash(n) and n not in models), reverse=True)
+            models = (listed + newer) or models
         fresh, busy = [], []
         for m in models:
             state, until = _MODEL_HEALTH.get(m, ("ok", 0.0))
@@ -259,7 +295,8 @@ class GeminiProvider(OpenAIProvider):
         if on_text is None:
             r = client.post(url, headers=headers, json=send)
             return r.status_code, (r.json() if r.status_code == 200 else None)
-        with client.stream("POST", url, headers=headers, json={**send, "stream": True}) as r:
+        with client.stream("POST", url, headers=headers, json={**send, "stream": True},
+                           timeout=httpx.Timeout(min(self.timeout, self.STREAM_START_TIMEOUT))) as r:
             if r.status_code != 200:
                 r.read()
                 return r.status_code, None
@@ -274,7 +311,7 @@ class GeminiProvider(OpenAIProvider):
             on_text(piece)  # type: ignore[misc]
 
         for attempt in range(2):
-            order = self._order()
+            order = self._order(client)
             if not order:
                 break
             for m in order:
