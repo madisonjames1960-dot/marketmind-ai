@@ -19,19 +19,23 @@ Read this whole file before touching code. Then read `MarketMind AI spec` (the o
 | File store | Private Vercel Blob store `marketmind-academy` (id `store_Dl2VOFlbDqO8z4rN`, iad1), connected to `marketmind-api` only → env `BLOB_READ_WRITE_TOKEN`. The website does NOT need it. |
 | Backend env (names only) | ENVIRONMENT=production, COOKIE_SECURE=true, AUTO_MIGRATE=true, CORS_ORIGINS, AI_PROVIDER=auto, GEMINI_API_KEY, TWELVEDATA_API_KEY, FINNHUB_API_KEY, TAVILY_API_KEY, CRON_SECRET, BLOB_READ_WRITE_TOKEN, DATABASE_URL (+ Neon's PG* vars). Note: GEMINI_API_KEY and CRON_SECRET are Production only; preview deployments share the production database. |
 | Website env | BACKEND_URL=https://marketmind-api-woad.vercel.app |
+| Broker gateway | Vercel project `marketmind-gateway` (id `prj_81O4gRp97oWawhwzIzA1TpvgcRL0`, root `gateway/`, FastAPI, region **fra1**, Vercel login wall off — it checks its own signatures) → https://marketmind-gateway.vercel.app. Env needed: `GATEWAY_PRIVATE_KEY`, `GATEWAY_SECRET` (Sensitive). **Not set yet.** |
+| Backend env for the gateway | `GATEWAY_URL=https://marketmind-gateway.vercel.app`, `GATEWAY_SECRET` (same value as the gateway), `GATEWAY_PUBLIC_KEY` (not secret). **Not set yet.** |
+| Leftover | Vercel project `marketmind-region-test` (prj_IpBGUiM2t7fiqV4Sjsl6OwM4DGH6) was only for the region test — can be deleted with the owner's OK. |
 
 The Vercel projects are **not** auto-deploying from Git. Deploy with the Vercel tool `create_deployment` using
 `gitSource: {type: "github", org: "madisonjames1960-dot", repo: "marketmind-ai", ref: "main"}`, `target: "production"`, `forceNew: "1"`,
-once for `marketmind-api` and once for `marketmind-ai`. Database migrations run automatically on the first request after a deploy (advisory-locked).
+once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed) once for `marketmind-gateway`. Database migrations run automatically on the first request after a deploy (advisory-locked).
 
 ## How it is built
 - **frontend/**: Next.js 16 + React 19 + Tailwind 4 + TypeScript 5 + lucide icons + Geist font. Dark charcoal/navy, controlled purple accent (`--color-accent #8b7cf6`). The website proxies `/api/*` to the backend (`next.config.ts` rewrites) so the login cookie stays first-party. All API calls go through `src/lib/api.ts` (sends `x-mm-client: web`, needed for CSRF protection).
-- **backend/**: FastAPI + SQLAlchemy 2 + Alembic + psycopg 3. Modular monolith: `auth`, `settings_api`, `ai` (orchestrator, providers, tools), `market` (universe, sources, analytics, service), `research` (news/web/social sources), `intelligence` (calendar, sentiment, scoring, report, jobs), `academy` (gemini, blob, extract, analyse, pipeline, search, router), `dashboard`.
+- **backend/**: FastAPI + SQLAlchemy 2 + Alembic + psycopg 3. Modular monolith: `auth`, `settings_api`, `ai` (orchestrator, providers, tools), `market` (universe, sources, analytics, service), `research` (news/web/social sources), `intelligence` (calendar, sentiment, scoring, report, jobs), `academy` (gemini, blob, extract, analyse, pipeline, search, router), `brokers` (vault, gateway client, service, portfolio, router), `dashboard`.
+- **gateway/**: separate tiny FastAPI app (`mmgw/`) for Binance/Bybit/OKX, deployed in Frankfurt. No database. **connector/**: the MT5 Windows connector (zipped into `frontend/public/downloads/`; re-zip when it changes).
 - `strategy` module (Phase 5) — see the Phase 5 section below.
 - `backend/vercel.json` sets `maxDuration: 300` for `index.py` in code (added 19 Dec after a 60-second timeout) and holds the two crons.
-- Migrations: `backend/alembic/versions/0001…0006`. Always add a new numbered migration; test `upgrade` → `downgrade -1` → `upgrade`.
+- Migrations: `backend/alembic/versions/0001…0007`. Always add a new numbered migration; test `upgrade` → `downgrade -1` → `upgrade`.
 - Sessions: random token in httpOnly cookie, only its SHA-256 stored. Passwords Argon2. 5 wrong logins → 15 min lock. `audit_events` is append-only (DB trigger).
-- AI: provider switchboard (Gemini via OpenAI-compatible endpoint with model fallback; Anthropic; OpenAI). Tool loop up to 6 rounds. 23 tools. Each reply stores which tools ran. Setup mode when no key.
+- AI: provider switchboard (Gemini via OpenAI-compatible endpoint with model fallback; Anthropic; OpenAI). Tool loop up to 6 rounds. 24 tools. Each reply stores which tools ran. Setup mode when no key.
 
 ## The three rules the owner set — never break them
 1. **Market intelligence is independent of trading.** Research/scoring covers the whole universe (`backend/app/market/universe.py`, 53 markets) via market-data sources, never via broker accounts. `market/` and `research/` code must never import broker/execution/order code (a test enforces this).
@@ -46,8 +50,8 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 | 3 Weekly intelligence (7-part 100-pt score, regimes, calendar, 15-section report, Vercel cron, alerts, Outlook page) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
 | 4 Research Academy | ✅ live (see FEATURE_STATUS for what still needs a live check) |
 | 5 Strategy Lab (backtests with costs, unseen data, walk-forward, Monte Carlo) | ✅ live (see FEATURE_STATUS for what still needs a live check) |
-| **6 Broker connections (MT5, Binance, Coinbase Advanced, IBKR; read-only + paper first; encrypted credentials; never withdrawal permission)** | **NEXT** |
-| 7 Trading + risk engine + emergency stop + journal | not started |
+| 6 Broker connections (MT5 PC connector; Binance, Bybit, OKX via Frankfurt gateway; paper account; read-only) | ✅ live — exchanges wait for the gateway keys (see Phase 6 section) |
+| **7 Trading + risk engine + emergency stop + journal** | **NEXT** |
 | 8 Optimisation (strategy health, confidence calibration) | not started |
 
 ## Phase 4 — MarketMind Academy (built 19–20 Dec)
@@ -70,6 +74,18 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - AI tools: `list_backtests`, `get_backtest_result` (`untrusted_output`).
 - Tests: `backend/tests/test_phase5.py` (28 tests) with fake Twelve Data/Coinbase/Gemini.
 
+## Phase 6 — Broker connections (built 20 Dec)
+- Owner's accounts: MT5 (forex broker), Binance, Bybit/OKX, a paper account; both demo and real. He chose the Frankfurt gateway for crypto and the free PC connector for MT5.
+- Why the gateway: from Vercel `iad1` Binance answers 451 and Bybit 403; from `fra1` all three answer (tested 20 Dec).
+- Keys: `app/brokers/vault.py` seals with `GATEWAY_PUBLIC_KEY` (PyNaCl sealed box). Only the gateway has the private key. The backend signs each gateway call (HMAC of `timestamp.body`, 60 s window). The gateway has GET calls only, no DB, logs no keys.
+- **To switch exchanges on (not done):** make an X25519 key pair (`nacl.public.PrivateKey.generate()`, base64 of private and public bytes) and a 48+ character random secret; set `GATEWAY_PRIVATE_KEY` + `GATEWAY_SECRET` on `marketmind-gateway`, and `GATEWAY_URL` + `GATEWAY_SECRET` + `GATEWAY_PUBLIC_KEY` on `marketmind-api` (Production); redeploy both; open `/api/connections/gateway-check` signed in — expect `ok: true`, region `fra1`, `keys_match: true`. My automatic safety check blocked me from generating/handling these secrets on 20 Dec; the owner can set them in the Vercel dashboard or ask again.
+- Withdraw permission → refused before reading; if switched on later, the next sync deletes the sealed key. Trade permission → kept read-only with a warning.
+- MT5: `/api/connector/mt5/push` (no cookie, no CSRF header — exempt in `main.py`; Bearer `mmc_…` code, SHA-256 stored; ≥ 20 s between pushes; demo/real must match). Connector pushes every 60 s; data is "old" after 10 min.
+- Crypto syncs happen on "Sync now" / "Refresh exchanges" / AI `sync_my_accounts` (≥ 60 s apart); "old" after 30 min. No background sync (Hobby cron is daily).
+- Tables (migration 0007): `connected_accounts`, `encrypted_credentials`, `connector_tokens`, `portfolio_snapshots`, `broker_trades`. `access_mode` check allows only `read_only`/`paper` — Phase 7 must change it in a migration together with the risk engine.
+- Tests: `backend/tests/test_phase6.py` (19, runs the real gateway code in-process with fake exchange readers) and `gateway/tests/test_gateway.py` (10, fake exchange HTTP, asserts GET-only).
+- Gotcha: `alembic revision --autogenerate` wrongly wants to drop `academy_chunks.embedding`/`tsv` (pgvector/computed columns). Delete those lines from any new autogenerated migration.
+
 ## Known limits and gotchas
 - Academy work only moves forward while an Academy page is open (no background worker on Vercel Hobby). It resumes when the page is opened again.
 - Gemini free tier: YouTube reading is a preview feature (8 h of video/day). Very long videos are read 20 minutes per step, up to 3 hours. Scanned PDFs over 14 MB can't be read by the AI (inline limit). Function responses are limited to ~4.5 MB, so originals can't be downloaded back through the API (they are only kept).
@@ -87,7 +103,7 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (156 tests must pass).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (175 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (10).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site, with the owner signing in through the app's secure sign-in form.

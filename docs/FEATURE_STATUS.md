@@ -107,3 +107,22 @@
 **Tests:** 155 backend tests pass (28 new for Phase 5). Website builds with no type errors.
 
 **Live check, Dec 20 (signed in as the owner):** an example note "Example: moving average cross (Strategy Lab check)" was added to the Academy, the AI wrote correct rules (EMA 20/50 cross, 2× ATR stop, 2R target), and one test ran on EUR/USD daily with $10,000 and 0.25% risk: 5,000 real candles, 54 trades, +0.35%, profit factor 1.04, verdict **Failed** (backtest and walk-forward checks failed, costs and unseen-data checks passed). This test stays forever by design. Fixes that came out of it: Google's AI said "busy" (503) and timed out, so the app now moves to the next Gemini model and retries; some layout and wording fixes on phone.
+
+
+## Phase 6 — Broker connections
+
+| Feature | Status |
+|---|---|
+| Connections page: guided setup (pick broker → demo or real → key or connector), account cards (status, masked number, equity, open P/L, last update, warnings), sync, pause, remove, new connector code, paper reset | ✅ Built, tested, checked in a browser on desktop and phone. ⏳ Not yet live-checked signed in |
+| Paper account (pretend money, $10,000 default, reset to $1k/$10k/$100k) | ✅ Built and tested. ⏳ Not yet live-checked |
+| MT5 through the free Windows connector (`/downloads/marketmind-mt5-connector.zip`): account, positions with stop-loss/target, pending orders, 30 days of deals; deposits/withdrawals never counted as profit; demo/real mismatch refused | ✅ Built and tested (connector run end to end against a local server with a stand-in MT5). ⏳ Needs the owner to run it on his PC |
+| Binance, Bybit, OKX read-only through the Frankfurt gateway (`marketmind-gateway`, fra1): balances, futures/linear positions with stop-loss, open orders, recent fills, realised P/L | ✅ Built and tested with fake exchange answers. Gateway deployed in fra1. ❌ **Not switched on yet: the gateway's keys (GATEWAY_PRIVATE_KEY / GATEWAY_PUBLIC_KEY / GATEWAY_SECRET) are not set** — see HANDOFF |
+| Keys sealed on arrival; main app can't open them; keys that can withdraw refused (and deleted if withdrawal is switched on later); trade-permission warning | ✅ Built and tested |
+| Reconciliation: broker is the source of truth; positions opened/closed since last sync, no-stop-loss warning, unreadable parts, currency change | ✅ Built and tested |
+| Portfolio page: totals in USD (real / demo + paper split), open P/L, positions (orange when no stop-loss), accounts, crypto exposure, recent history with account filter; non-USD accounts converted with a live forex rate or listed as left out | ✅ Built, tested, browser-checked. ⏳ Not yet live-checked signed in |
+| Overview: real equity, realised P/L and fees (30 days), open P/L, positions without stop-loss | ✅ Built and tested |
+| AI tools: `get_portfolio` and `get_trade_records` now real; new `sync_my_accounts` (24 tools) | ✅ Built and tested |
+| Gateway self-check `GET /api/connections/gateway-check` (fake key → each exchange must answer "key not valid" from Frankfurt) | ✅ Built and tested. ⏳ Run it once the gateway keys are set |
+| Placing orders | ❌ Not possible. Accounts can only be `read_only` or `paper` (database check). Comes with the risk engine in Phase 7 |
+
+**Tests:** 175 backend tests (19 new for Phase 6) + 10 gateway tests pass. Website builds with no type errors.
