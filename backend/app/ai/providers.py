@@ -1,6 +1,7 @@
 """Model switchboard. Providers can be swapped with environment settings —
 no code changes needed. Both providers support tool calling."""
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -9,6 +10,22 @@ import httpx
 from app.core.config import Settings
 
 MAX_TOOL_ROUNDS = 6
+BUSY_STATUSES = (429, 500, 502, 503, 504)
+BUSY_WAITS = (2, 5)  # seconds to wait before each retry when the AI service says it is busy
+sleep = time.sleep  # replaced in tests
+
+
+def post_with_retry(client: httpx.Client, url: str, **kwargs) -> httpx.Response:
+    """POST, and retry a couple of times if the AI service is briefly busy or down."""
+    r = client.post(url, **kwargs)
+    for wait in BUSY_WAITS:
+        if r.status_code not in BUSY_STATUSES:
+            break
+        sleep(wait)
+        r = client.post(url, **kwargs)
+    return r
+
+
 # Sent with the last round so the model answers from what it has instead of asking for more tools.
 FINAL_ROUND_NOTE = ("MarketMind note: no more tool calls are possible for this question. Answer now using only the tool results above. "
                     "Say plainly if something you needed was not found.")
@@ -53,7 +70,7 @@ class AnthropicProvider(Provider):
 
     def _post(self, client: httpx.Client, body: dict) -> dict:
         try:
-            r = client.post("https://api.anthropic.com/v1/messages",
+            r = post_with_retry(client, "https://api.anthropic.com/v1/messages",
                             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
                             json=body)
         except httpx.HTTPError as e:
@@ -118,7 +135,7 @@ class OpenAIProvider(Provider):
                         body["tool_choice"] = "none"
                         body["messages"] = [*convo, {"role": "user", "content": FINAL_ROUND_NOTE}]
                 try:
-                    r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
+                    r = post_with_retry(client, f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
                 except httpx.HTTPError as e:
                     raise ProviderError(f"Could not reach {self.name}: {type(e).__name__}") from e
                 if r.status_code != 200:
@@ -159,7 +176,8 @@ class GeminiProvider(OpenAIProvider):
             try:
                 return super().run(system, messages, tools, execute)
             except ProviderError as e:
-                if "status 404" not in str(e):
+                # 404: Google retired that model. Busy statuses: that model is overloaded right now.
+                if not any(f"status {c}" in str(e) for c in (404, *BUSY_STATUSES)):
                     raise
                 last = e
         raise last or ProviderError("No Gemini model available")

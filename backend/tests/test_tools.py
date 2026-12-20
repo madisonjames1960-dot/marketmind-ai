@@ -204,3 +204,35 @@ def test_gemini_falls_back_when_model_retired():
     p = GeminiProvider("k", "gemini-2.5-flash", 5, httpx.MockTransport(handler))
     r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
     assert r.text == "ok from gemini-3.8-flash" and r.model == "gemini-3.8-flash" and tried == ["gemini-2.5-flash", "gemini-3.8-flash"]
+
+
+def test_ai_retries_when_service_is_busy():
+    from app.ai.providers import GeminiProvider
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503, json={"error": "overloaded"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "answer after retry"}}]})
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 5, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
+    assert r.text == "answer after retry" and len(calls) == 2 and r.model == "gemini-3.8-flash"
+
+
+def test_gemini_moves_to_next_model_when_one_stays_busy():
+    from app.ai.providers import GeminiProvider
+    tried = []
+
+    def handler(req):
+        model = json.loads(req.content)["model"]
+        tried.append(model)
+        if model == "gemini-3.8-flash":
+            return httpx.Response(503, json={"error": "overloaded"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {model}"}}]})
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 5, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
+    assert r.text == "ok from gemini-2.5-flash"
+    assert tried == ["gemini-3.8-flash"] * 3 + ["gemini-2.5-flash"]
