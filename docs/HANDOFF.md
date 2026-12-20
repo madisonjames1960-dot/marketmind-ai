@@ -77,7 +77,7 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - Twelve Data free plan: 8 credits/minute, 800/day. A shared per-minute counter in `market_cache` (kind `budget`) prevents going over. Spot silver (XAG/USD) is paid-only, so silver uses the SLV fund.
 - Fundamental & macro score part is **not measured** (no macro source). Adding FRED (free key) would let it be measured — ask the owner first.
 - Reddit not connected (optional free app keys). X is paid — not connected.
-- Vercel Hobby cron runs at most once per day per job; two jobs at 06:00 and 06:20 UTC (07:00 and 07:20 Lagos) — after New York midnight, when the calendar feed switches weeks (`backend/vercel.json`).
+- Vercel Hobby cron runs at most once per day per job; two jobs at 06:00 and 06:20 UTC (07:00 and 07:20 Lagos) — after New York midnight, when the calendar feed switches weeks (`backend/vercel.json`). Hobby crons can fire any time within their hour, so both jobs may start together; `jobs.run` builds at most one scheduled report per 6 hours (fixed 20 Dec after the first Sunday report was built twice).
 - **Backtests can't be deleted** (database trigger) — by design, so results can't be hidden. Only deleting the user account removes them.
 - The owner's Academy has an example note "Example: moving average cross (Strategy Lab check)" and one EUR/USD daily test from the Dec 20 live check (verdict Failed). He can delete the note; its test stays.
 - Retrying an Academy source rebuilds its strategy forms, so Lab rules for those forms are lost (tests are kept and still show their own copy of the rules).
@@ -87,7 +87,7 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (155 tests must pass).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (156 tests must pass).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site, with the owner signing in through the app's secure sign-in form.

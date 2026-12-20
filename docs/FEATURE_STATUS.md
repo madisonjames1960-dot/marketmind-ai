@@ -51,7 +51,7 @@
 | Weekly report with all 15 sections; each idea has the 13 required fields | ✅ Fully implemented |
 | "No sufficiently attractive opportunity" when nothing passes (score ≥ 60, clear bias, no event in 48h, reward/risk after costs ≥ 1.5, not meme/exotic) | ✅ Fully implemented |
 | Rolling 7-day vs calendar-week returns shown separately | ✅ Fully implemented |
-| Schedule: Vercel cron 06:00 + 06:20 UTC daily (07:00 Lagos); Sunday (your timezone) = weekly, Monday = refresh, other days = daily | ✅ Implemented — first scheduled run pending |
+| Schedule: Vercel cron 06:00 + 06:20 UTC daily (07:00 Lagos); Sunday (your timezone) = weekly, Monday = refresh, other days = daily | ✅ Ran on schedule Dec 20 (one report a morning since the same-day fix) |
 | "Update now" builds step by step inside the free data limits (~5 min first time) | ✅ Fully implemented |
 | Invalidated ideas flagged + alert; alerts bell | ✅ Fully implemented |
 | AI writes the summary from the numbers only; report still builds if AI is down | ✅ Fully implemented |
@@ -82,7 +82,7 @@
 **Tests:** 127 backend tests pass (30 new for Phase 4, plus 2 for the AI busy-retry). Website builds with no type errors.
 
 **Live check, Dec 20 (signed in as the owner):** YouTube video, pasted note, small and 5 MB PDF, strategy forms, library search and AI Analyst answers with page/time citations all worked. Two fixes came out of it: the AI now answers from what it found when it runs out of tool rounds, and it retries when Google's AI says it is busy (it returned "503 busy" once). Test items were deleted afterwards; the stop-loss video was kept as an example.
-**Still to check:** the first scheduled weekly report (Sunday Dec 20, 06:00 and 06:20 UTC) should appear on the Weekly Outlook page.
+**Scheduled weekly report:** the first one ran on Sunday Dec 20 (built 06:36 UTC). It was built twice because both morning jobs started together; fixed the same day so only one report is built each morning.
 
 
 ## Phase 5 — Strategy Lab
