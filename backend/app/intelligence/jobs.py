@@ -64,7 +64,18 @@ def _refresh(db: Session, m: dict, credit_taken: bool = False) -> None:
     db.commit()
 
 
+SCHEDULED_GAP = timedelta(hours=6)
+
+
 def run(db: Session, seconds: float, kind: str | None = None, force_build: bool = False, provider=None) -> dict:
+    if kind is None:  # a scheduled run: build at most one report per morning
+        today_kind = rep.kind_for_today(rep.owner_timezone(db))
+        done = db.scalar(select(WeeklyReport).where(WeeklyReport.kind == today_kind,
+                                                    WeeklyReport.generated_at >= datetime.now(timezone.utc) - SCHEDULED_GAP)
+                         .order_by(WeeklyReport.generated_at.desc()).limit(1))
+        if done is not None:
+            # Vercel's free plan can start both morning jobs at almost the same time; the second one stops here.
+            return {"built": False, "already_built": True, "latest_report_id": str(done.id)}
     warm = warm_histories(db, seconds)
     complete = warm["waiting"] == 0 or all(s in warm["errors"] for s in rep.history_status(db)["missing"])
     latest = db.scalar(select(WeeklyReport).order_by(WeeklyReport.generated_at.desc()).limit(1))

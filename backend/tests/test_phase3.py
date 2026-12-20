@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 
 from app.ai.tools import ToolContext, run_tool
 from app.core.config import get_settings
@@ -16,7 +16,7 @@ from app.intelligence.sentiment import market_mood
 from app.market import service
 from app.market.analytics import measure
 from app.market.universe import UNIVERSE_BY_SYMBOL as U
-from app.models import User
+from app.models import User, WeeklyReport
 
 NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)  # a Monday
 
@@ -353,4 +353,19 @@ def test_report_warns_when_calendar_has_no_upcoming_events(logged_in, monkeypatc
     fill_history(db, ["BTC-USD"], lambda s: series())
     p = rep.build_report(db, "manual").payload
     assert any("no upcoming events" in l for l in p["limitations"])
+    db.close()
+
+
+def test_scheduled_runs_build_only_one_report_a_morning(monkeypatch):
+    """Both morning jobs can start at nearly the same time on Vercel's free plan; only the first builds."""
+    monkeypatch.setattr(cal, "get_events", lambda db, transport=None: {"events": [], "source": cal.SOURCE})
+    monkeypatch.setattr(rep, "_headlines", lambda db: ([], None))
+    db = SessionLocal()
+    fill_history(db, [m["symbol"] for m in rep.scored_markets()], lambda s: series(drift=0.005, wiggle=0.004))
+    monkeypatch.setattr(jobs, "warm_histories", lambda db, seconds: {"ready": 1, "total": 1, "waiting": 0, "errors": {}})
+    first = jobs.run(db, seconds=1)
+    second = jobs.run(db, seconds=1, force_build=True)
+    assert first["built"] is True and second["built"] is False and second["already_built"] is True
+    assert db.scalar(select(func.count()).select_from(WeeklyReport)) == 1
+    assert jobs.run(db, seconds=1, kind="manual")["built"] is True  # "Update now" still works
     db.close()
