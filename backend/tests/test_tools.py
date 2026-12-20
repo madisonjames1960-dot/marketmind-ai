@@ -206,33 +206,100 @@ def test_gemini_falls_back_when_model_retired():
     assert r.text == "ok from gemini-3.8-flash" and r.model == "gemini-3.8-flash" and tried == ["gemini-2.5-flash", "gemini-3.8-flash"]
 
 
-def test_ai_retries_when_service_is_busy():
+def test_busy_model_hands_the_same_call_to_the_next_model_at_once():
+    from app.ai import providers
     from app.ai.providers import GeminiProvider
-    calls = []
+    tried, waits = [], []
+    providers.sleep = lambda s: waits.append(s)
 
     def handler(req):
-        calls.append(1)
-        if len(calls) == 1:
+        body = json.loads(req.content)
+        tried.append(body["model"])
+        assert body["reasoning_effort"] == "low"
+        if body["model"] == "gemini-3.8-flash":
             return httpx.Response(503, json={"error": "overloaded"})
-        return httpx.Response(200, json={"choices": [{"message": {"content": "answer after retry"}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {body['model']}"}}]})
 
-    p = GeminiProvider("k", "gemini-3.8-flash", 5, httpx.MockTransport(handler))
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
     r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
-    assert r.text == "answer after retry" and len(calls) == 2 and r.model == "gemini-3.8-flash"
+    assert r.text == "ok from gemini-2.5-flash" and r.model == "gemini-2.5-flash"
+    assert tried == ["gemini-3.8-flash", "gemini-2.5-flash"] and waits == []  # no waiting, no repeats on a busy model
+    assert p.timeout == GeminiProvider.CALL_TIMEOUT
+    # the next question skips the busy model straight away
+    tried.clear()
+    p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
+    assert tried == ["gemini-2.5-flash"]
 
 
-def test_gemini_moves_to_next_model_when_one_stays_busy():
+def test_retired_model_is_remembered_and_tool_rounds_are_not_redone():
+    from app.ai.providers import GeminiProvider
+    tried, tool_runs = [], []
+
+    def handler(req):
+        body = json.loads(req.content)
+        tried.append(body["model"])
+        if body["model"] == "gemini-2.5-flash":
+            return httpx.Response(404, json={"error": "gone"})
+        if len([t for t in tried if t != "gemini-2.5-flash"]) == 1:
+            return httpx.Response(200, json={"choices": [{"message": {"content": None, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "get_my_settings", "arguments": "{}"}}]}}]})
+        if body["model"] == "gemini-3.8-flash":
+            return httpx.Response(503, json={"error": "busy"})  # busy on the second round
+        return httpx.Response(200, json={"choices": [{"message": {"content": "done"}}]})
+
+    p = GeminiProvider("k", "gemini-2.5-flash", 60, httpx.MockTransport(handler))
+    from app.ai.tools import tool_specs
+    r = p.run("sys", [{"role": "user", "content": "hi"}], tool_specs()[:1], lambda n, a: tool_runs.append(n) or {"ok": 1})
+    assert r.text == "done" and tool_runs == ["get_my_settings"]  # the tool ran once, not again after the busy answer
+    assert tried == ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"]
+    tried.clear()
+    p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
+    assert "gemini-2.5-flash" not in tried
+
+
+def test_when_every_model_is_busy_it_waits_once_then_gives_up():
+    from app.ai import providers
+    from app.ai.providers import GeminiProvider, ProviderError
+    tried, waits = [], []
+    providers.sleep = lambda s: waits.append(s)
+
+    def handler(req):
+        tried.append(json.loads(req.content)["model"])
+        return httpx.Response(503, json={"error": "busy"})
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    with pytest.raises(ProviderError):
+        p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
+    assert waits == [GeminiProvider.ALL_BUSY_WAIT] and len(tried) == 2 * len(GeminiProvider.FALLBACK_MODELS)
+
+
+def test_model_that_refuses_the_thinking_setting_is_asked_again_without_it():
+    from app.ai.providers import GeminiProvider
+    bodies = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if "reasoning_effort" in body:
+            return httpx.Response(400, json={"error": "unknown field"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    assert p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {}).text == "ok"
+    p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
+    assert ["reasoning_effort" in b for b in bodies] == [True, False, False]
+
+
+def test_slow_model_counts_as_busy():
     from app.ai.providers import GeminiProvider
     tried = []
 
     def handler(req):
-        model = json.loads(req.content)["model"]
-        tried.append(model)
-        if model == "gemini-3.8-flash":
-            return httpx.Response(503, json={"error": "overloaded"})
-        return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {model}"}}]})
+        m = json.loads(req.content)["model"]
+        tried.append(m)
+        if m == "gemini-3.8-flash":
+            raise httpx.ReadTimeout("slow", request=req)
+        return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {m}"}}]})
 
-    p = GeminiProvider("k", "gemini-3.8-flash", 5, httpx.MockTransport(handler))
-    r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {})
-    assert r.text == "ok from gemini-2.5-flash"
-    assert tried == ["gemini-3.8-flash"] * 3 + ["gemini-2.5-flash"]
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    assert p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {}).text == "ok from gemini-2.5-flash"

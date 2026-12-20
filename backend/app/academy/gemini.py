@@ -32,7 +32,11 @@ def configured() -> bool:
 
 def _models() -> list[str]:
     first = get_settings().gemini_model
-    return [first] + [m for m in GeminiProvider.FALLBACK_MODELS if m != first]
+    models = [first] + [m for m in GeminiProvider.FALLBACK_MODELS if m != first]
+    from app.ai.providers import _MODEL_HEALTH, monotonic
+    now = monotonic()
+    live = [m for m in models if not (_MODEL_HEALTH.get(m, ("ok", 0))[0] == "retired" and _MODEL_HEALTH[m][1] > now)]
+    return live or models  # skip models the chat already found retired
 
 
 def _post(path: str, body: dict, timeout: float = CALL_TIMEOUT) -> dict:

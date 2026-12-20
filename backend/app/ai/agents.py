@@ -5,6 +5,8 @@ import re
 AGENTS = [
     {"code": "orchestrator", "letter": None, "name": "MarketMind Coordinator", "live_phase": 1,
      "role": "Understands your request, picks the right specialist, combines findings and explains conclusions."},
+    {"code": "tutor", "letter": None, "name": "MarketMind Tutor", "live_phase": 1,
+     "role": "Teaches trading and investing from zero, and shows how to use MarketMind step by step, in the simplest words."},
     {"code": "global_market", "letter": "A", "name": "Global Market Analyst", "live_phase": 2,
      "role": "Compares asset classes, tracks unusual activity, liquidity, volatility and macro developments."},
     {"code": "forex_macro", "letter": "B", "name": "Forex & Macro Analyst", "live_phase": 2,
@@ -32,6 +34,9 @@ AGENTS_BY_CODE = {a["code"]: a for a in AGENTS}
 # Order matters: the more specific specialist is checked first.
 _ROUTES: list[tuple[str, list[str]]] = [
     ("meme_coin", ["meme", "memecoin", "pump.fun", "honeypot", "rug", "rugpull", "pepe", "bonk", "wif", "doge", "shib", "token launch"]),
+    ("tutor", ["how do i", "how can i", "how to ", "how does", "where do i", "where can i", "what is a ", "what is an ", "what is the difference",
+               "what does", "what's a ", "explain", "teach me", "meaning of", "don't understand", "dont understand",
+               "do not understand", "i'm new", "im new", "i am new", "beginner", "learn ", "tutor", "step by step"]),
     ("execution", ["place order", "execute", "buy now", "sell now", "open a trade", "close my", "enter trade", "submit order"]),
     ("risk", ["risk", "position size", "lot size", "drawdown", "stop loss", "stop-loss", "exposure", "leverage", "margin", "loss limit"]),
     ("quant", ["market mind", "market type", "regime", "backtest", "back-test", "strategy", "win rate", "sharpe", "walk-forward", "overfit", "expectancy", "profit factor"]),

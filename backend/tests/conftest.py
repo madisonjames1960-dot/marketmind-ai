@@ -31,6 +31,7 @@ def no_real_waits(monkeypatch):
     """The AI retry waits a few seconds when a service is busy; tests should not."""
     from app.ai import providers
     monkeypatch.setattr(providers, "sleep", lambda seconds: None)
+    providers.reset_model_health()
 
 
 @pytest.fixture(autouse=True)

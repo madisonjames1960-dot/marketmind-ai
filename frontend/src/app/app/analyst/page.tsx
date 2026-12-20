@@ -14,13 +14,15 @@ const TOOL_LABELS: Record<string, string> = {
   get_economic_calendar: "Economic calendar",
   search_knowledge_base: "Your Academy library", list_academy_sources: "Academy sources", get_strategy_spec: "Strategy form",
   calculate_position_size: "Position-size calculator", update_my_preferences: "Updated preferences",
+  list_backtests: "Strategy Lab tests", get_backtest_result: "Strategy Lab result", get_market_mind: "Market Mind",
+  get_trading_status: "Trading status", get_trade_journal: "Journal", propose_trade: "Trade idea",
 };
 
 const SUGGESTIONS = [
+  "How do I place a trade in MarketMind? Teach me step by step.",
+  "Explain what a stop-loss is and why it matters.",
   "Which market should I focus on this week?",
   "My account is $200. Entry 1.0850, stop 1.0820 on EUR/USD — what size?",
-  "What's the latest forex news, and which pairs could it move?",
-  "Explain what a stop-loss is and why it matters.",
 ];
 
 type AiStatus = { connected: boolean; provider: string | null; tools: { name: string }[] };
@@ -146,8 +148,8 @@ function AnalystInner() {
             {messages.length === 0 && !busy && (
               <div className="fade-up pt-6 text-center sm:pt-12">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-accent/30 bg-accent-soft"><Bot className="h-6 w-6 text-accent" /></div>
-                <h2 className="mt-4 text-xl font-semibold">Ask your market analyst</h2>
-                <p className="mx-auto mt-2 max-w-md text-sm text-muted">It checks real data with tools before answering, and tells you when data isn&apos;t available instead of guessing.</p>
+                <h2 className="mt-4 text-xl font-semibold">Ask anything</h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted">Markets, trading basics or how to use MarketMind — it teaches step by step in simple words. For prices and your account it checks real data, and says so when data isn&apos;t available.</p>
                 <div className="mt-8 grid gap-2 text-left sm:grid-cols-2">
                   {SUGGESTIONS.map((s) => (
                     <button key={s} onClick={() => send(s)} className="rounded-xl border border-line bg-panel p-3.5 text-sm text-muted transition hover:border-faint hover:text-text">{s}</button>
@@ -200,7 +202,7 @@ function AnalystInner() {
           <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-line bg-panel p-2 pl-4 focus-within:border-accent">
             <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1} maxLength={8000}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !("ontouchstart" in window)) { e.preventDefault(); send(input); } }}
-              placeholder="Ask about markets, your risk, a strategy…"
+              placeholder="Ask anything: markets, trading basics, how to use the app…"
               className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15px] outline-none placeholder:text-faint" />
             <button disabled={busy || !input.trim()} aria-label="Send" className="rounded-xl bg-accent p-2.5 text-white hover:bg-accent-strong disabled:opacity-40"><ArrowUp className="h-4 w-4" /></button>
           </div>

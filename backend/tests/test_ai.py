@@ -22,6 +22,8 @@ def test_routing_is_predictable():
     assert route("Buy now 0.1 BTC") == "execution"
     assert route("Hello there") == "orchestrator"
     assert route("Tell me about Nvidia earnings") == "equity_etf"
+    assert route("If I don't know how to place trade where can I ask?") == "tutor"
+    assert route("What is a pip? Explain it simply") == "tutor"
 
 
 def test_setup_mode_reply_is_honest_and_saved(logged_in):
@@ -103,4 +105,4 @@ def test_delete_conversation(logged_in):
 
 def test_status_lists_agents(logged_in):
     s = logged_in.get("/api/ai/status").json()
-    assert s["connected"] is False and len(s["agents"]) == 11
+    assert s["connected"] is False and len(s["agents"]) == 12

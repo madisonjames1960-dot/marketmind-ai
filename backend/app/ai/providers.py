@@ -122,6 +122,17 @@ class OpenAIProvider(Provider):
     def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
         self.api_key, self.model, self.timeout, self.transport = api_key, model, timeout, transport
 
+    def _complete(self, client: httpx.Client, body: dict) -> dict:
+        """One model call (with a short retry if the service is briefly busy)."""
+        try:
+            r = post_with_retry(client, f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"},
+                                json={**body, "model": self.model})
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Could not reach {self.name}: {type(e).__name__}") from e
+        if r.status_code != 200:
+            raise ProviderError(f"{self.name} returned status {r.status_code}")
+        return r.json()
+
     def run(self, system, messages, tools, execute):
         spec = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}} for t in tools]
         convo = [{"role": "system", "content": system}, *messages]
@@ -134,16 +145,11 @@ class OpenAIProvider(Provider):
                     if i == MAX_TOOL_ROUNDS:
                         body["tool_choice"] = "none"
                         body["messages"] = [*convo, {"role": "user", "content": FINAL_ROUND_NOTE}]
-                try:
-                    r = post_with_retry(client, f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=body)
-                except httpx.HTTPError as e:
-                    raise ProviderError(f"Could not reach {self.name}: {type(e).__name__}") from e
-                if r.status_code != 200:
-                    raise ProviderError(f"{self.name} returned status {r.status_code}")
-                data = r.json()
+                data = self._complete(client, body)
                 usage = data.get("usage", {})
                 result.input_tokens += usage.get("prompt_tokens") or 0
                 result.output_tokens += usage.get("completion_tokens") or 0
+                result.model = self.model
                 msg = data["choices"][0]["message"]
                 calls = msg.get("tool_calls") or []
                 if not calls:
@@ -162,24 +168,84 @@ class OpenAIProvider(Provider):
         return result
 
 
+# What this server has learned about each Gemini model, kept while the server stays warm:
+# {model: ("retired" | "busy", until_monotonic_seconds)}. Retired models are skipped for hours, busy ones for a minute.
+_MODEL_HEALTH: dict[str, tuple[str, float]] = {}
+_NO_REASONING_SETTING: set[str] = set()
+RETIRED_FOR_S = 6 * 3600
+BUSY_FOR_S = 90
+monotonic = time.monotonic  # replaced in tests
+
+
+def reset_model_health() -> None:
+    _MODEL_HEALTH.clear()
+    _NO_REASONING_SETTING.clear()
+
+
 class GeminiProvider(OpenAIProvider):
-    """Google Gemini. If Google retires a model, the next one in the list is tried automatically."""
+    """Google Gemini. Each call goes to the first model that is not known to be retired or busy; if Google says a model
+    is retired (404), busy (429/5xx) or it doesn't answer in time, the SAME call moves straight to the next model
+    (no waiting, and the tool rounds already done are kept). Thinking is set low, because long thinking made answers slow."""
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
     FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash")
+    REASONING_EFFORT = "low"
+    ALL_BUSY_WAIT = 2  # seconds, once, when every model said it was busy
+    CALL_TIMEOUT = 35.0  # a model that takes longer than this is treated as busy and the next one is asked
 
-    def run(self, system, messages, tools, execute):
+    def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
+        super().__init__(api_key, model, min(timeout, self.CALL_TIMEOUT), transport)
+
+    def _order(self) -> list[str]:
+        now = monotonic()
         models = [self.model] + [m for m in self.FALLBACK_MODELS if m != self.model]
-        last: ProviderError | None = None
+        fresh, busy = [], []
         for m in models:
-            self.model = m
-            try:
-                return super().run(system, messages, tools, execute)
-            except ProviderError as e:
-                # 404: Google retired that model. Busy statuses: that model is overloaded right now.
-                if not any(f"status {c}" in str(e) for c in (404, *BUSY_STATUSES)):
-                    raise
-                last = e
+            state, until = _MODEL_HEALTH.get(m, ("ok", 0.0))
+            if until <= now:
+                fresh.append(m)
+            elif state == "busy":
+                busy.append(m)
+        return fresh + busy  # retired models are left out until their time is up
+
+    def _complete(self, client: httpx.Client, body: dict) -> dict:
+        last: ProviderError | None = None
+        for attempt in range(2):
+            order = self._order()
+            if not order:
+                break
+            for m in order:
+                send = {**body, "model": m}
+                if m not in _NO_REASONING_SETTING:
+                    send["reasoning_effort"] = self.REASONING_EFFORT
+                try:
+                    r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=send)
+                    if r.status_code == 400 and "reasoning_effort" in send:
+                        # a model that doesn't take the thinking setting: ask again without it, and remember
+                        _NO_REASONING_SETTING.add(m)
+                        send.pop("reasoning_effort")
+                        r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=send)
+                except httpx.TimeoutException as e:
+                    _MODEL_HEALTH[m] = ("busy", monotonic() + BUSY_FOR_S)
+                    last = ProviderError(f"Could not reach gemini: {type(e).__name__}")
+                    continue
+                except httpx.HTTPError as e:
+                    raise ProviderError(f"Could not reach gemini: {type(e).__name__}") from e
+                if r.status_code == 200:
+                    self.model = m
+                    return r.json()
+                if r.status_code == 404:
+                    _MODEL_HEALTH[m] = ("retired", monotonic() + RETIRED_FOR_S)
+                elif r.status_code in BUSY_STATUSES:
+                    _MODEL_HEALTH[m] = ("busy", monotonic() + BUSY_FOR_S)
+                else:
+                    raise ProviderError(f"gemini returned status {r.status_code}")
+                last = ProviderError(f"gemini returned status {r.status_code}")
+            if attempt == 0:
+                sleep(self.ALL_BUSY_WAIT)
+                for m, (state, _) in list(_MODEL_HEALTH.items()):
+                    if state == "busy":
+                        del _MODEL_HEALTH[m]  # give busy models one more chance
         raise last or ProviderError("No Gemini model available")
 
 
