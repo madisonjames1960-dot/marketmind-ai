@@ -19,12 +19,13 @@ CURRENCIES = ("USD", "NGN", "EUR", "GBP", "USDT")
 MODE_INFO = {
     "research": {"label": "Research Only", "unlocks_in_phase": 1, "available": True,
                  "description": "Analysis and reports. No orders are placed."},
-    "paper": {"label": "Paper Trading", "unlocks_in_phase": 7, "available": False,
-              "description": "Practice trades with pretend money."},
-    "approval": {"label": "Approval-Based Trading", "unlocks_in_phase": 7, "available": False,
-                 "description": "The AI proposes trades. You approve or reject each one."},
-    "autonomous": {"label": "Fully Autonomous", "unlocks_in_phase": 7, "available": False,
-                   "description": "Trades inside your risk limits. Needs all safety tests passed first."},
+    "paper": {"label": "Paper Trading", "unlocks_in_phase": 7, "available": True,
+              "description": "Practice trades with pretend money on your paper account only."},
+    "approval": {"label": "Approval-Based Trading", "unlocks_in_phase": 7, "available": True,
+                 "description": "Ideas come from you, the AI or a tested strategy. Every trade needs your tap in the app."},
+    "autonomous": {"label": "Fully Autonomous", "unlocks_in_phase": 7, "available": True,
+                   "description": "Strategies that passed the Lab may place their own trades on paper and demo accounts. "
+                                  "Real money always needs your tap."},
 }
 
 
@@ -114,6 +115,9 @@ def update_settings(body: SettingsIn, request: Request, user: User = Depends(get
             user.full_name = name
             changes["full_name"] = name
 
+    if "operating_mode" in changes:
+        from app.trading import journal
+        journal.write(db, user.id, "mode_changed", f"Trading mode changed to {MODE_INFO[changes['operating_mode']]['label']}.")
     if changes:
         audit.record(db, "settings.updated", "settings", user.id, {"changed": sorted(changes)}, client_ip(request))
     db.commit()

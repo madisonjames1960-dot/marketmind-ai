@@ -4,7 +4,7 @@ Rules that hold everywhere in this file:
 - The broker is the source of truth. We copy what it reports; we never "correct" it.
 - Keys are sealed before they touch the database and are never logged or shown again.
 - A key that can withdraw money is refused and not stored.
-- Nothing here can place, change or cancel an order. Accounts are 'read_only' or 'paper'."""
+- Nothing here can place, change or cancel an order. Orders live in app/trading (Phase 7)."""
 from __future__ import annotations
 
 import hashlib
@@ -69,7 +69,7 @@ def create_account(db: Session, user_id: uuid.UUID, provider: str, label: str, e
         start = get_settings().paper_start_balance
         acct.status, acct.base_currency, acct.account_ref_masked = "connected", "USD", "PAPER"
         acct.permissions = {"read": True, "trade": False, "withdraw": False}
-        acct.capabilities = {"read": True, "place_orders": False, "paper_orders": "Phase 7"}
+        acct.capabilities = {"read": True, "place_orders": True, "paper_orders": True}
         _store_snapshot(db, acct, _paper_data(start), "paper")
     elif provider == "mt5":
         token = new_connector_token(db, acct)
@@ -85,6 +85,9 @@ def _paper_data(balance: float) -> dict:
 def reset_paper(db: Session, acct: ConnectedAccount, balance: float) -> None:
     if acct.provider != "paper":
         raise ConnectError("Only paper accounts can be reset.")
+    from app.trading.service import open_positions
+    if open_positions(db, acct.id):
+        raise ConnectError("Close the open paper trades first.", 409)
     db.query(BrokerTrade).filter(BrokerTrade.account_id == acct.id).delete()
     _store_snapshot(db, acct, _paper_data(balance), "paper_reset")
 
@@ -132,8 +135,8 @@ def key_warnings(acct: ConnectedAccount) -> list[str]:
     p = acct.permissions or {}
     w = []
     if p.get("trade"):
-        w.append("This key can place trades. MarketMind will only READ with it until live trading is built (Phase 7) and you "
-                 "switch it on yourself. A read-only key is safer for now.")
+        w.append("This key can place trades. MarketMind only trades with it after you switch trading on for the account "
+                 "(demo), or unlock real money with the checklist on the Trading page. Until then it only reads.")
     if p.get("transfer"):
         w.append("This key can move money between your own exchange wallets. It cannot withdraw, but read-only is safer.")
     if acct.environment == "live" and p.get("ip_restricted") is False and p.get("trade"):
@@ -321,7 +324,9 @@ def mt5_push(db: Session, acct: ConnectedAccount, p: dict) -> dict:
             "margin_used": a["margin"], "unrealized_pl": a["profit"],
             "balances": [{"asset": a["currency"], "free": a["margin_free"], "locked": a["margin"], "value": a["equity"], "wallet": "mt5"}],
             "positions": positions, "open_orders": orders, "trades": trades, "sections_failed": [],
-            "permissions": {"read": True, "trade": bool(a.get("trade_allowed")), "withdraw": False}}
+            "permissions": {"read": True, "trade": bool(a.get("trade_allowed")) and bool(p.get("trading_allowed_in_connector")),
+                            "terminal_trade_allowed": bool(a.get("trade_allowed")),
+                            "connector_trade_allowed": bool(p.get("trading_allowed_in_connector")), "withdraw": False}}
     acct.capabilities = {**(acct.capabilities or {}), "server": a.get("server", "")[:60], "company": a.get("company", "")[:60],
                          "leverage": a.get("leverage"), "connector_version": p.get("connector_version")}
     _apply(db, acct, data, "mt5_connector")

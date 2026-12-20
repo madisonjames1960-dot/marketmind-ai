@@ -36,6 +36,7 @@ class RiskInput:
     account_data_fresh: bool
     currency: str
     equity: float | None
+    spendable: float | None = None  # cash free to buy with (crypto spot); None = same as equity
     quote_to_usd: float = 1.0    # 1 unit of the market's quote currency in US dollars
     market_allowed: bool = True
     market_reason: str = ""
@@ -196,9 +197,10 @@ def check(i: RiskInput) -> dict:
         if i.sizing == "units":
             units = risk_money / per_unit
             notional = units * i.entry * i.quote_to_usd
-            if not i.leverage_enabled and notional > eq:  # never spend more than the account holds
-                units = eq / (i.entry * i.quote_to_usd)
-                notional = eq
+            cap = eq if i.spendable is None else min(eq, i.spendable)
+            if not i.leverage_enabled and notional > cap:  # never spend more than the account holds
+                units = cap / (i.entry * i.quote_to_usd)
+                notional = cap
                 risk_money = units * per_unit
                 notes.append("Size lowered so the trade is not bigger than the account (no leverage).")
             if i.min_units and units < i.min_units:

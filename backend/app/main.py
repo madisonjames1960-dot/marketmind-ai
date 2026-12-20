@@ -16,6 +16,7 @@ from app.intelligence.router import router as intelligence_router
 from app.academy.router import router as academy_router
 from app.brokers.router import router as brokers_router
 from app.strategy.router import router as lab_router
+from app.trading.router import router as trading_router
 
 setup_logging()
 settings = get_settings()
@@ -34,7 +35,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="MarketMind AI API",
-    version="0.5.0 (Phase 5)",
+    version="0.7.0 (Phase 7)",
     docs_url=None if settings.is_production else "/api/docs",
     openapi_url=None if settings.is_production else "/api/openapi.json",
     lifespan=lifespan,
@@ -51,6 +52,7 @@ app.add_middleware(
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSRF_EXEMPT = {"/api/connector/mt5/push"}
+CSRF_EXEMPT_PREFIX = "/api/connector/mt5/"  # the PC connector: no cookie, its own code
 
 
 @app.middleware("http")
@@ -68,7 +70,8 @@ async def security_headers_and_csrf(request: Request, call_next):
     # CSRF guard: every change request must come from our own web client,
     # which sends this header. Other websites cannot add it without CORS approval.
     # The MT5 connector on the user's PC is not a browser: it has no cookie and proves itself with its own code.
-    if request.method not in SAFE_METHODS and request.url.path.startswith("/api/") and request.url.path not in CSRF_EXEMPT:
+    if request.method not in SAFE_METHODS and request.url.path.startswith("/api/") and request.url.path not in CSRF_EXEMPT \
+            and not request.url.path.startswith(CSRF_EXEMPT_PREFIX):
         if request.headers.get("x-mm-client") != "web":
             return JSONResponse({"detail": "Request blocked for security reasons."}, status_code=403)
     response = await call_next(request)
@@ -95,5 +98,5 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
 
 
-for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router):
+for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router, trading_router):
     app.include_router(r, prefix="/api")

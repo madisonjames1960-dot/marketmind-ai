@@ -176,6 +176,9 @@ def paper_reset(account_id: str, body: PaperReset, request: Request, user: User 
 @router.delete("/connections/{account_id}")
 def remove(account_id: str, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     acct = _acct(db, user, account_id)
+    from app.trading.service import open_positions
+    if open_positions(db, acct.id):
+        raise HTTPException(409, "MarketMind has open trades on this account. Close them on the Trading page first.")
     audit.record(db, "connection_removed", "broker", user.id,
                  {"account_id": str(acct.id), "provider": acct.provider, "label": acct.label}, client_ip(request))
     db.delete(acct)  # sealed key, tokens, snapshots and copied history go with it
@@ -219,6 +222,8 @@ class MT5Account(BaseModel):
 
 class MT5Position(BaseModel):
     ticket: int
+    magic: int = 0
+    comment: str = Field("", max_length=64)
     symbol: str = Field(max_length=40)
     type: int = Field(ge=0, le=1)
     volume: float
@@ -244,6 +249,7 @@ class MT5Order(BaseModel):
 
 class MT5Deal(BaseModel):
     ticket: int
+    position_id: int = 0
     symbol: str = Field("", max_length=40)
     type: int
     entry: int = 0
@@ -258,6 +264,7 @@ class MT5Deal(BaseModel):
 
 class MT5Push(BaseModel):
     connector_version: str = Field("", max_length=20)
+    trading_allowed_in_connector: bool = False
     account: MT5Account
     positions: list[MT5Position] = Field(default_factory=list, max_length=500)
     orders: list[MT5Order] = Field(default_factory=list, max_length=500)
@@ -280,4 +287,15 @@ def mt5_push(body: MT5Push, request: Request, db: Session = Depends(get_db)):
     if first:
         audit.record(db, "mt5_connector_first_contact", "broker", acct.user_id, {"account_id": str(acct.id)}, client_ip(request))
     db.commit()
+    if result.get("ok"):
+        # Phase 7: match MarketMind's own MT5 trades with what the terminal reports, then run this user's checks.
+        # The connector checking in is also the safety watcher's heartbeat.
+        from app.trading import service as trading, tick
+        dump = body.model_dump()
+        trading.mt5_reconcile(db, acct, dump["positions"], dump["deals"])
+        db.commit()
+        try:
+            tick.run(db, acct.user_id, seconds=20)
+        except Exception:
+            db.rollback()
     return result
