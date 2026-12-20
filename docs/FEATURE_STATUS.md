@@ -64,19 +64,22 @@
 | Feature | Status |
 |---|---|
 | Add a YouTube link: link checked, title and channel from YouTube oEmbed, private/removed videos refused | ✅ Built and tested |
-| Video read by Gemini through Google's official YouTube-link feature, 20-minute pieces, real `[MM:SS]` times; no scraping of captions | ✅ Built and tested with a fake Gemini — ⏳ first real video still to be checked live |
+| Video read by Gemini through Google's official YouTube-link feature, 20-minute pieces, real `[MM:SS]` times; no scraping of captions | ✅ Live-checked Dec 20: a real 5-minute video became Ready with notes, transcript and working time links |
 | Video can't be read → "Paste the transcript" (times kept) | ✅ Built and tested |
 | Upload PDF, TXT, MD, CSV. Type checked from the file's first bytes, size limits (4 MB direct, 25 MB through the file store) | ✅ Built and tested |
 | Text PDFs read by code (pypdf) with page numbers; scanned PDFs (up to 14 MB) read by Gemini | ✅ Built and tested |
 | CSV files: rows, columns, ranges and averages worked out by code (no AI) | ✅ Built and tested |
 | Paste notes / your own strategy | ✅ Built and tested |
-| Private Vercel Blob store keeps originals; browser upload for files over 4 MB uses a short-lived permission for the user's own folder only; deleting a source deletes its file | ✅ Built and tested with a fake store — ⏳ real upload of a file over 4 MB still to be checked live |
+| Private Vercel Blob store keeps originals; browser upload for files over 4 MB uses a short-lived permission for the user's own folder only; deleting a source deletes its file | ✅ Live-checked Dec 20: a 1 KB PDF and a 5 MB PDF both uploaded, were read and became Ready; delete removed the stored file |
 | Study notes: summary, key ideas, trading rules, indicator settings, entry/exit, risk principles, claims without proof, markets — each with page or video time | ✅ Built and tested (fake Gemini) |
 | Strategy forms: 10 parts, missing parts marked "Missing", completeness % by code, unverified claimed results shown separately, you can fill in or correct parts | ✅ Built and tested |
 | 7 checks before a strategy could trade; only "rules complete" can pass now; status is always research only (database check) | ✅ Built and tested |
 | Search: by meaning (Gemini embeddings + pgvector) and by words (Postgres full text), merged; works with words only if the AI is down | ✅ Built and tested |
 | 3 AI tools (21 total): search library with citations, list sources, show strategy form; outputs marked as untrusted | ✅ Built and tested |
 | Work is done in small steps while the Academy page is open (each step under the 120-second website limit); free AI limit → waits and retries | ✅ Built and tested |
-| Academy page and source page (desktop + phone layout) | ✅ Built; website builds with no errors — ⏳ signed-in click-through on the live site |
+| Academy page and source page (desktop + phone layout) | ✅ Live-checked Dec 20 signed in, on desktop and at phone width (500 px): Library, Strategies, Search, upload, delete |
 
-**Tests:** 123 backend tests pass (28 new for Phase 4). Website builds with no type errors.
+**Tests:** 127 backend tests pass (30 new for Phase 4, plus 2 for the AI busy-retry). Website builds with no type errors.
+
+**Live check, Dec 20 (signed in as the owner):** YouTube video, pasted note, small and 5 MB PDF, strategy forms, library search and AI Analyst answers with page/time citations all worked. Two fixes came out of it: the AI now answers from what it found when it runs out of tool rounds, and it retries when Google's AI says it is busy (it returned "503 busy" once). Test items were deleted afterwards; the stop-loss video was kept as an example.
+**Still to check:** the first scheduled weekly report (Sunday Dec 20, 06:00 and 06:20 UTC) should appear on the Weekly Outlook page.

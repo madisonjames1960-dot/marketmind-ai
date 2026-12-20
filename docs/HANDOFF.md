@@ -56,7 +56,8 @@ once for `marketmind-api` and once for `marketmind-ai`. Database migrations run 
 - Search (`search.py`): pgvector cosine (Gemini `gemini-embedding-001`, 768 dims) + Postgres full text, merged by reciprocal rank. Word search alone if Gemini is down.
 - Files: ≤ 4 MB → `POST /api/academy/upload?filename=` (raw body), backend saves the original to Blob. > 4 MB → browser `@vercel/blob/client upload()` with `handleUploadUrl: /api/academy/client-token`; the backend signs a 10-minute client token for `academy/<user id>/` only (same format as @vercel/blob), then `POST /api/academy/sources/file` checks the URL is in our store + the user's folder before reading it.
 - AI tools: `search_knowledge_base`, `list_academy_sources`, `get_strategy_spec` (all `untrusted_output`). System prompt says to cite title + page/time and never claim the model "learned".
-- Tests: `backend/tests/test_phase4.py` (28 tests) with a fake Gemini/oEmbed/Blob (`httpx.MockTransport`) and a hand-built PDF.
+- AI chat (Phase 1 code, small change in Phase 4): on the last tool round it is told to answer from what it has (no more tools), and a busy reply from the AI service (429/5xx) is retried twice (2 s, 5 s); Gemini then moves to the next model in its list.
+- Tests: `backend/tests/test_phase4.py` (30 tests) with a fake Gemini/oEmbed/Blob (`httpx.MockTransport`) and a hand-built PDF.
 
 ## Phase 5 — Strategy Lab (next)
 Backtests with real fees, spreads and slippage; out-of-sample and walk-forward; Monte Carlo. Input = `strategy_specs` that pass "rules complete" (and CSV data from the Academy where useful). Results must fill gates 2–5 in `analyse.GATES`; keep `can_trade` false until Phase 7. Plan it with the owner first.
@@ -73,7 +74,7 @@ Backtests with real fees, spreads and slippage; out-of-sample and walk-forward; 
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (123 tests must pass).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (127 tests must pass).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site, with the owner signing in through the app's secure sign-in form.
