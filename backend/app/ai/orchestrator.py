@@ -185,8 +185,10 @@ def answer(db: Session, user: User, conversation: AIConversation, message: str, 
                 return run_tool(ctx, name, args)
 
             system = build_system_prompt(user, s, agent_code)
-            if agent_code == "tutor" and hasattr(provider, "fast_first"):
-                provider.fast_first = True  # plain lessons go to the quicker model first
+            if hasattr(provider, "fast_first"):
+                # The quicker model goes first for every chat (on 20 Dec it answered in ~4 s while the bigger flash
+                # models took 11-35 s just to start); the bigger models are kept as backup.
+                provider.fast_first = True
             if on_event:
                 result = provider.run(system, msgs, tool_specs(), execute, on_text=lambda t: on_event({"type": "text", "delta": t}))
             else:
