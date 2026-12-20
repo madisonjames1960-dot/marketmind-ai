@@ -161,7 +161,7 @@ def build_report(db: Session, kind: str, provider=None, now: datetime | None = N
                     "supporting_evidence": evidence, "conflicting_evidence": conflicts, "confidence": conf,
                     "regime": scoring.REGIME_LABELS.get(r["regime"].get("regime"), "unknown"),
                     "data_timestamp": r["data_time"], "can_trade_now": r["market"]["can_trade"],
-                    "next_step": "Research only. Must pass strategy validation (Phase 5) and the risk engine (Phase 7) before any trade."})
+                    "next_step": "Research only. A strategy for it must pass the Strategy Lab, then paper trading and the risk engine (Phase 7), before any trade."})
 
     # ---- Markets to avoid
     avoid = []
@@ -247,7 +247,7 @@ def build_report(db: Session, kind: str, provider=None, now: datetime | None = N
         "Fundamental & macro part (15 points) is not measured yet: no rates/growth/inflation data source is connected. Scores are scaled over the measured parts.",
         "Social sentiment is not connected (Reddit keys not added; X is paid). Sentiment uses headline word counts only — a rough signal.",
         "Liquidity uses market-structure tiers plus measured spreads where available; real broker spreads arrive in Phase 6.",
-        "Setups are research ideas from fixed rules (1.5× and 3× average daily range). No strategy has been backtested yet (Phase 5).",
+        "Setups are research ideas from fixed rules (1.5× and 3× average daily range). These setups themselves are not backtested; test your strategies in the Strategy Lab.",
         "Free data plans: prices may be delayed; forex/stock history refreshes once a day.",
     ]
     if skipped:

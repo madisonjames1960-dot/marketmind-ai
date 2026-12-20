@@ -102,6 +102,9 @@ export function StrategyCard({ spec, showSource = false, onChange }: { spec: Str
         ) : (
           <button onClick={start} className="inline-flex items-center gap-2 rounded-xl border border-line px-4 py-2 text-sm hover:border-faint"><Pencil className="h-4 w-4" />Fill in or correct</button>
         )}
+        {spec.gates[0]?.status === "passed" && (
+          <Link href={`/app/strategy/${spec.id}`} className="rounded-xl border border-accent/40 px-4 py-2 text-sm text-accent hover:border-accent">Test in the Strategy Lab</Link>
+        )}
         <Link href={`/app/analyst?q=${encodeURIComponent(`Explain the "${spec.name}" strategy from my Academy in simple words, and tell me what's missing before it could be tested.`)}`}
           className="rounded-xl border border-line px-4 py-2 text-sm hover:border-faint">Ask the AI about it</Link>
       </div>

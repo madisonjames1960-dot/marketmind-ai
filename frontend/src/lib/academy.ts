@@ -12,7 +12,7 @@ export type Source = {
   wait_seconds?: number; busy?: boolean;
 };
 
-export type Gate = { key: string; label: string; phase: number; status: "passed" | "not_passed" | "not_available"; note: string };
+export type Gate = { key: string; label: string; phase: number; status: "passed" | "not_passed" | "not_available" | "not_tested"; note: string };
 
 export type Strategy = {
   id: string; source_id: string; source_title: string; name: string; fields: Record<string, string | null>;

@@ -19,7 +19,7 @@ export const NAV: NavItem[] = [
   { key: "portfolio", label: "Portfolio", href: "/app/portfolio", icon: BriefcaseBusiness, phase: 6,
     blurb: "All accounts together or one by one: equity, positions, profit and loss, fees and currency exposure." },
   { key: "strategy", label: "Strategy Lab", href: "/app/strategy", icon: FlaskConical, phase: 5,
-    blurb: "Backtest strategies with real fees, spreads and slippage. Walk-forward and out-of-sample tests catch strategies that only look good on paper." },
+    blurb: "Test your Academy strategies on past prices with real fees, spreads and slippage. Unseen-data, walk-forward and Monte Carlo checks catch strategies that only look good on paper." },
   { key: "academy", label: "Academy", href: "/app/academy", icon: BookOpen, phase: 4,
     blurb: "Add YouTube links, PDFs, notes and data files. MarketMind writes study notes, pulls out strategies and makes your library searchable — never straight into trading." },
   { key: "risk", label: "Risk Centre", href: "/app/risk", icon: ShieldHalf, phase: 7,
@@ -29,4 +29,4 @@ export const NAV: NavItem[] = [
   { key: "settings", label: "Settings", href: "/app/settings", icon: Settings, phase: 1, blurb: "Your profile, timezone, currency and AI answer style." },
 ];
 
-export const CURRENT_PHASE = 4;
+export const CURRENT_PHASE = 5;
