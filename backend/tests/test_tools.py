@@ -273,21 +273,96 @@ def test_when_every_model_is_busy_it_waits_once_then_gives_up():
     assert waits == [GeminiProvider.ALL_BUSY_WAIT] and len(tried) == 2 * len(GeminiProvider.FALLBACK_MODELS)
 
 
-def test_model_that_refuses_the_thinking_setting_is_asked_again_without_it():
+def test_model_that_refuses_the_thinking_setting_tries_low_then_none_and_remembers():
     from app.ai.providers import GeminiProvider
-    bodies = []
+    efforts = []
 
     def handler(req):
         body = json.loads(req.content)
-        bodies.append(body)
-        if "reasoning_effort" in body:
-            return httpx.Response(400, json={"error": "unknown field"})
+        efforts.append(body.get("reasoning_effort"))
+        if body.get("reasoning_effort") == "minimal":
+            return httpx.Response(400, json={"error": "unknown level"})
         return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
 
     p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
     assert p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {}).text == "ok"
     p.run("sys", [{"role": "user", "content": "again"}], [], lambda n, a: {})
-    assert ["reasoning_effort" in b for b in bodies] == [True, False, False]
+    assert efforts == ["minimal", "low", "low"]  # low is kept, never dropped to no setting (more thinking)
+
+    efforts.clear()
+    from app.ai import providers
+    providers.reset_model_health()
+
+    def refuses_all(req):
+        body = json.loads(req.content)
+        efforts.append(body.get("reasoning_effort"))
+        if "reasoning_effort" in body:
+            return httpx.Response(400, json={"error": "unknown field"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(refuses_all))
+    assert p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {}).text == "ok"
+    assert efforts == ["minimal", "low", None]
+
+
+def _sse(*chunks):
+    return "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+
+
+def test_streamed_answer_passes_each_piece_on_as_it_arrives():
+    from app.ai.providers import GeminiProvider
+    seen_stream = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        seen_stream.append(body.get("stream"))
+        return httpx.Response(200, text=_sse(
+            {"choices": [{"delta": {"content": "A pip is "}}]},
+            {"choices": [{"delta": {"content": "a tiny price step."}}]},
+            {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 7}}))
+
+    pieces = []
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "what is a pip"}], [], lambda n, a: {}, on_text=pieces.append)
+    assert pieces == ["A pip is ", "a tiny price step."] and r.text == "A pip is a tiny price step."
+    assert seen_stream == [True] and r.input_tokens == 10 and r.output_tokens == 7
+
+
+def test_streamed_tool_call_is_rebuilt_from_pieces_and_run_once():
+    from app.ai.providers import GeminiProvider
+    from app.ai.tools import tool_specs
+    rounds, runs = [], []
+
+    def handler(req):
+        rounds.append(1)
+        if len(rounds) == 1:
+            return httpx.Response(200, text=_sse(
+                {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                                        "function": {"name": "get_my_settings", "arguments": "{\"a\""}}]}}]},
+                {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": ": 1}"}}]}}]}))
+        return httpx.Response(200, text=_sse({"choices": [{"delta": {"content": "Your risk is 0.25%."}}]}))
+
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "my risk?"}], tool_specs()[:1],
+              lambda n, a: runs.append((n, a)) or {"ok": 1}, on_text=lambda t: None)
+    assert runs == [("get_my_settings", {"a": 1})] and r.text == "Your risk is 0.25%." and len(rounds) == 2
+
+
+def test_streaming_moves_to_the_next_model_before_any_words_are_shown():
+    from app.ai.providers import GeminiProvider
+    tried = []
+
+    def handler(req):
+        m = json.loads(req.content)["model"]
+        tried.append(m)
+        if m == "gemini-3.8-flash":
+            return httpx.Response(503, json={"error": "busy"})
+        return httpx.Response(200, text=_sse({"choices": [{"delta": {"content": "hello"}}]}))
+
+    pieces = []
+    p = GeminiProvider("k", "gemini-3.8-flash", 60, httpx.MockTransport(handler))
+    r = p.run("sys", [{"role": "user", "content": "hi"}], [], lambda n, a: {}, on_text=pieces.append)
+    assert r.text == "hello" and pieces == ["hello"] and tried == ["gemini-3.8-flash", "gemini-2.5-flash"]
 
 
 def test_slow_model_counts_as_busy():

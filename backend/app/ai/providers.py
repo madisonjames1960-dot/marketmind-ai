@@ -55,7 +55,9 @@ class Provider:
     name = "base"
     model = ""
 
-    def run(self, system: str, messages: list[dict], tools: list, execute: Executor) -> ChatResult:  # pragma: no cover
+    def run(self, system: str, messages: list[dict], tools: list, execute: Executor,
+            on_text: Callable[[str], None] | None = None) -> ChatResult:  # pragma: no cover
+        """on_text, when given, receives the answer's words as they are written (providers that can't stream ignore it)."""
         raise NotImplementedError
 
 
@@ -82,7 +84,7 @@ class AnthropicProvider(Provider):
             raise ProviderError(f"Anthropic returned status {r.status_code}")
         return r.json()
 
-    def run(self, system, messages, tools, execute):
+    def run(self, system, messages, tools, execute, on_text=None):
         spec = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in tools]
         convo = list(messages)
         result = ChatResult("", self.name, self.model)
@@ -125,7 +127,7 @@ class OpenAIProvider(Provider):
     def __init__(self, api_key: str, model: str, timeout: float, transport: httpx.BaseTransport | None = None):
         self.api_key, self.model, self.timeout, self.transport = api_key, model, timeout, transport
 
-    def _complete(self, client: httpx.Client, body: dict) -> dict:
+    def _complete(self, client: httpx.Client, body: dict, on_text: Callable[[str], None] | None = None) -> dict:
         """One model call (with a short retry if the service is briefly busy)."""
         try:
             r = post_with_retry(client, f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"},
@@ -136,7 +138,7 @@ class OpenAIProvider(Provider):
             raise ProviderError(f"{self.name} returned status {r.status_code}")
         return r.json()
 
-    def run(self, system, messages, tools, execute):
+    def run(self, system, messages, tools, execute, on_text=None):
         spec = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.input_schema}} for t in tools]
         convo = [{"role": "system", "content": system}, *messages]
         result = ChatResult("", self.name, self.model)
@@ -148,8 +150,8 @@ class OpenAIProvider(Provider):
                     if i == MAX_TOOL_ROUNDS:
                         body["tool_choice"] = "none"
                         body["messages"] = [*convo, {"role": "user", "content": FINAL_ROUND_NOTE}]
-                data = self._complete(client, body)
-                usage = data.get("usage", {})
+                data = self._complete(client, body, on_text)
+                usage = data.get("usage") or {}
                 result.input_tokens += usage.get("prompt_tokens") or 0
                 result.output_tokens += usage.get("completion_tokens") or 0
                 result.model = self.model
@@ -174,15 +176,53 @@ class OpenAIProvider(Provider):
 # What this server has learned about each Gemini model, kept while the server stays warm:
 # {model: ("retired" | "busy", until_monotonic_seconds)}. Retired models are skipped for hours, busy ones for a minute.
 _MODEL_HEALTH: dict[str, tuple[str, float]] = {}
-_NO_REASONING_SETTING: set[str] = set()
+_EFFORT_STEP: dict[str, int] = {}  # model -> index into GeminiProvider.EFFORTS that it accepted last
 RETIRED_FOR_S = 6 * 3600
 BUSY_FOR_S = 90
 monotonic = time.monotonic  # replaced in tests
 
 
+def _read_stream(r: httpx.Response, on_text: Callable[[str], None]) -> dict:
+    """Reads an OpenAI-style streamed answer ("data: {...}" lines), passes each piece of text on as it arrives, and
+    rebuilds the same shape a normal answer has, so the tool rounds work the same way."""
+    text: list[str] = []
+    calls: dict = {}
+    usage: dict = {}
+    for line in r.iter_lines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if payload == "[DONE]":
+            break
+        chunk = json.loads(payload)
+        if chunk.get("usage"):
+            usage = chunk["usage"]
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            if delta.get("content"):
+                text.append(delta["content"])
+                on_text(delta["content"])
+            for tc in delta.get("tool_calls") or []:
+                key = tc.get("index") if tc.get("index") is not None else (tc.get("id") or len(calls))
+                slot = calls.setdefault(key, {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
+                if tc.get("id"):
+                    slot["id"] = tc["id"]
+                fn = tc.get("function") or {}
+                if fn.get("name"):
+                    slot["function"]["name"] = fn["name"]
+                if fn.get("arguments"):
+                    slot["function"]["arguments"] += fn["arguments"]
+    tool_calls = []
+    for n, c in enumerate(calls.values()):
+        c["id"] = c["id"] or f"call_{n}"
+        tool_calls.append(c)
+    return {"choices": [{"message": {"content": "".join(text) or None, "tool_calls": tool_calls or None}}], "usage": usage}
+
+
 def reset_model_health() -> None:
     _MODEL_HEALTH.clear()
-    _NO_REASONING_SETTING.clear()
+    _EFFORT_STEP.clear()
 
 
 class GeminiProvider(OpenAIProvider):
@@ -192,7 +232,9 @@ class GeminiProvider(OpenAIProvider):
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
     FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash")
-    REASONING_EFFORT = "minimal"  # least thinking Gemini allows (3 Flash: minimal level; 2.5: 1,024-token budget)
+    # Least thinking first (3 Flash: minimal level; 2.5: 1,024-token budget). A model that refuses a setting gets the next one;
+    # None means no setting at all, the last resort.
+    EFFORTS = ("minimal", "low", None)
     ALL_BUSY_WAIT = 2  # seconds, once, when every model said it was busy
     CALL_TIMEOUT = 35.0  # a model that takes longer than this is treated as busy and the next one is asked
 
@@ -211,46 +253,71 @@ class GeminiProvider(OpenAIProvider):
                 busy.append(m)
         return fresh + busy  # retired models are left out until their time is up
 
-    def _complete(self, client: httpx.Client, body: dict) -> dict:
+    def _post(self, client: httpx.Client, send: dict, on_text: Callable[[str], None] | None) -> tuple[int, dict | None]:
+        """One request to one model. With on_text the answer is streamed and each piece is passed on as it arrives."""
+        url, headers = f"{self.base_url}/chat/completions", {"authorization": f"Bearer {self.api_key}"}
+        if on_text is None:
+            r = client.post(url, headers=headers, json=send)
+            return r.status_code, (r.json() if r.status_code == 200 else None)
+        with client.stream("POST", url, headers=headers, json={**send, "stream": True}) as r:
+            if r.status_code != 200:
+                r.read()
+                return r.status_code, None
+            return 200, _read_stream(r, on_text)
+
+    def _complete(self, client: httpx.Client, body: dict, on_text: Callable[[str], None] | None = None) -> dict:
         last: ProviderError | None = None
+        spoke = {"yes": False}  # once words have been shown, a failure can't be handed to another model
+
+        def emit(piece: str) -> None:
+            spoke["yes"] = True
+            on_text(piece)  # type: ignore[misc]
+
         for attempt in range(2):
             order = self._order()
             if not order:
                 break
             for m in order:
-                send = {**body, "model": m}
-                if m not in _NO_REASONING_SETTING:
-                    send["reasoning_effort"] = self.REASONING_EFFORT
+                step = _EFFORT_STEP.get(m, 0)
                 started = monotonic()
                 try:
-                    r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=send)
-                    if r.status_code == 400 and "reasoning_effort" in send:
-                        # a model that doesn't take the thinking setting: ask again without it, and remember
-                        _NO_REASONING_SETTING.add(m)
-                        send.pop("reasoning_effort")
-                        r = client.post(f"{self.base_url}/chat/completions", headers={"authorization": f"Bearer {self.api_key}"}, json=send)
+                    while True:
+                        send = {**body, "model": m}
+                        if self.EFFORTS[step] is not None:
+                            send["reasoning_effort"] = self.EFFORTS[step]
+                        status, data = self._post(client, send, emit if on_text else None)
+                        if status == 400 and self.EFFORTS[step] is not None:
+                            # this model doesn't take that thinking setting: try the next one, and remember what works
+                            step += 1
+                            _EFFORT_STEP[m] = step
+                            continue
+                        break
                 except httpx.TimeoutException as e:
+                    log.info("ai call", extra={"extra_fields": {"model": m, "status": "timeout", "ms": int((monotonic() - started) * 1000)}})
+                    if spoke["yes"]:
+                        raise ProviderError("gemini stopped part-way through the answer") from e
                     _MODEL_HEALTH[m] = ("busy", monotonic() + BUSY_FOR_S)
                     last = ProviderError(f"Could not reach gemini: {type(e).__name__}")
                     continue
-                except httpx.HTTPError as e:
+                except (httpx.HTTPError, ValueError) as e:
                     raise ProviderError(f"Could not reach gemini: {type(e).__name__}") from e
-                if r.status_code == 200:
+                ms = int((monotonic() - started) * 1000)
+                if status == 200 and data is not None:
                     self.model = m
-                    data = r.json()
                     usage = data.get("usage") or {}
-                    log.info("ai call", extra={"extra_fields": {"model": m, "status": 200, "ms": int((monotonic() - started) * 1000),
-                                                "in_tokens": usage.get("prompt_tokens"), "out_tokens": usage.get("completion_tokens"),
-                                                "thinking_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")}})
+                    log.info("ai call", extra={"extra_fields": {
+                        "model": m, "status": 200, "ms": ms, "stream": on_text is not None, "effort": self.EFFORTS[step],
+                        "in_tokens": usage.get("prompt_tokens"), "out_tokens": usage.get("completion_tokens"),
+                        "thinking_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")}})
                     return data
-                log.info("ai call", extra={"extra_fields": {"model": m, "status": r.status_code, "ms": int((monotonic() - started) * 1000)}})
-                if r.status_code == 404:
+                log.info("ai call", extra={"extra_fields": {"model": m, "status": status, "ms": ms}})
+                if status == 404:
                     _MODEL_HEALTH[m] = ("retired", monotonic() + RETIRED_FOR_S)
-                elif r.status_code in BUSY_STATUSES:
+                elif status in BUSY_STATUSES:
                     _MODEL_HEALTH[m] = ("busy", monotonic() + BUSY_FOR_S)
                 else:
-                    raise ProviderError(f"gemini returned status {r.status_code}")
-                last = ProviderError(f"gemini returned status {r.status_code}")
+                    raise ProviderError(f"gemini returned status {status}")
+                last = ProviderError(f"gemini returned status {status}")
             if attempt == 0:
                 sleep(self.ALL_BUSY_WAIT)
                 for m, (state, _) in list(_MODEL_HEALTH.items()):

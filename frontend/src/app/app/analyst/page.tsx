@@ -3,7 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, Bot, History, Plus, Trash2, Wrench, X } from "lucide-react";
 import { Markdown } from "@/components/Markdown";
-import { api, type Conversation, type Message } from "@/lib/api";
+import { api, ApiError, type Conversation, type Message } from "@/lib/api";
 
 const TOOL_LABELS: Record<string, string> = {
   get_platform_status: "Platform status", get_my_settings: "Your settings", get_portfolio: "Portfolio", get_trade_records: "Trade history", sync_my_accounts: "Refreshed accounts",
@@ -27,6 +27,52 @@ const SUGGESTIONS = [
 
 type AiStatus = { connected: boolean; provider: string | null; tools: { name: string }[] };
 
+// The answer as it is being written (from /ai/chat/stream).
+type Live = { agentName: string | null; tools: string[]; text: string };
+type StreamEvent =
+  | { type: "agent"; agent_name: string }
+  | { type: "tool"; name: string }
+  | { type: "text"; delta: string }
+  | { type: "ping" }
+  | { type: "done"; conversation: Conversation; reply: Message }
+  | { type: "error"; message: string };
+
+/** Sends a question and calls onEvent for each line the server sends back while the answer is written. */
+async function streamChat(body: { message: string; conversation_id: string | null }, onEvent: (e: StreamEvent) => void) {
+  let res: Response;
+  try {
+    res = await fetch("/api/ai/chat/stream", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", "x-mm-client": "web" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Check your internet connection and try again.");
+  }
+  if (!res.ok || !res.body) {
+    let detail: string | undefined;
+    try { detail = (await res.json())?.detail; } catch { /* empty body */ }
+    throw new ApiError(res.status, typeof detail === "string" ? detail : "Something went wrong. Please try again.");
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decoder.decode(value, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, nl).trim();
+      buffer = buffer.slice(nl + 1);
+      if (line) onEvent(JSON.parse(line) as StreamEvent);
+    }
+    if (done) break;
+  }
+  if (buffer.trim()) onEvent(JSON.parse(buffer) as StreamEvent);
+}
+
 function AnalystInner() {
   const params = useSearchParams();
   const router = useRouter();
@@ -38,6 +84,7 @@ function AnalystInner() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [live, setLive] = useState<Live | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const sentInitial = useRef(false);
 
@@ -48,7 +95,9 @@ function AnalystInner() {
     api<AiStatus>("/ai/status").then(setStatus).catch(() => {});
   }, [loadConvs]);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy, live?.tools.length]);
+  // While words arrive, keep the newest ones in view without the smooth-scroll jitter.
+  useEffect(() => { if (live?.text) endRef.current?.scrollIntoView({ block: "end" }); }, [live?.text]);
 
   async function open(id: string) {
     setShowHistory(false);
@@ -77,14 +126,29 @@ function AnalystInner() {
     setInput("");
     const temp: Message = { id: `tmp-${Date.now()}`, role: "user", content: msg, agent_code: null, agent_name: null, is_setup_mode: false, tool_calls: [], created_at: new Date().toISOString() };
     setMessages((m) => [...m, temp]);
+    setLive({ agentName: null, tools: [], text: "" });
+    let finished = false;
     try {
-      const r = await api<{ conversation: Conversation; reply: Message }>("/ai/chat", { method: "POST", body: { message: msg, conversation_id: activeId } });
-      setActiveId(r.conversation.id);
-      setMessages((m) => [...m, r.reply]);
-      loadConvs();
+      await streamChat({ message: msg, conversation_id: activeId }, (e) => {
+        if (e.type === "agent") setLive((l) => l && { ...l, agentName: e.agent_name });
+        else if (e.type === "tool") setLive((l) => l && { ...l, tools: [...l.tools, e.name] });
+        else if (e.type === "text") setLive((l) => l && { ...l, text: l.text + e.delta });
+        else if (e.type === "done") {
+          finished = true;
+          setActiveId(e.conversation.id);
+          setMessages((m) => [...m, e.reply]);
+          setLive(null);
+          loadConvs();
+        } else if (e.type === "error") {
+          finished = true;
+          setError(e.message);
+        }
+      });
+      if (!finished) setError("The answer was cut off. Please ask again.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setLive(null);
       setBusy(false);
     }
   }, [activeId, busy, loadConvs]);
@@ -184,8 +248,22 @@ function AnalystInner() {
               ))}
               {busy && (
                 <div className="flex gap-3">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-panel-2"><Bot className="h-4 w-4 animate-pulse text-accent" /></div>
-                  <p className="pt-1.5 text-sm text-muted">Checking data and thinking…</p>
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel-2"><Bot className={`h-4 w-4 text-accent ${live?.text ? "" : "animate-pulse"}`} /></div>
+                  <div className="min-w-0 flex-1">
+                    {live?.agentName && <p className="mb-1.5 text-xs text-faint">{live.agentName}</p>}
+                    {live && live.tools.length > 0 && (
+                      <div className="mb-2.5 flex flex-wrap gap-1.5">
+                        {live.tools.map((t, i) => (
+                          <span key={i} className="inline-flex items-center gap-1 rounded-md border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-muted">
+                            <Wrench className="h-3 w-3" />{TOOL_LABELS[t] ?? t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {live?.text
+                      ? <div className="text-[15px] leading-relaxed"><Markdown text={live.text} /></div>
+                      : <p className="pt-1.5 text-sm text-muted">{live && live.tools.length > 0 ? "Checking data…" : "Thinking…"}</p>}
+                  </div>
                 </div>
               )}
               {error && (

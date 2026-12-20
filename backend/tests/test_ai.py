@@ -125,3 +125,51 @@ def test_tutor_agent_row_is_added_to_an_older_database():
     command.upgrade(cfg, "head")
     with engine.connect() as c:
         assert c.execute(text("SELECT name FROM ai_agents WHERE code = 'tutor'")).scalar() == "MarketMind Tutor"
+
+
+def _stream_events(resp):
+    return [json.loads(line) for line in resp.text.splitlines() if line.strip()]
+
+
+def test_chat_stream_sends_words_as_they_come_then_the_saved_answer(logged_in):
+    from app.ai.providers import GeminiProvider
+
+    def handler(req):
+        body = json.loads(req.content)
+        assert body["stream"] is True
+        sse = "".join(f"data: {json.dumps({'choices': [{'delta': {'content': p}}]})}\n\n" for p in ["A pip ", "is a tiny ", "price step."])
+        return httpx.Response(200, text=sse + "data: [DONE]\n\n")
+
+    app.dependency_overrides[get_provider] = lambda: GeminiProvider("k", "gemini-3.8-flash", 10, httpx.MockTransport(handler))
+    r = logged_in.post("/api/ai/chat/stream", json={"message": "What is a pip? I'm new"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    ev = _stream_events(r)
+    assert ev[0] == {"type": "agent", "agent_code": "tutor", "agent_name": "MarketMind Tutor"}
+    assert [e["delta"] for e in ev if e["type"] == "text"] == ["A pip ", "is a tiny ", "price step."]
+    done = ev[-1]
+    assert done["type"] == "done" and done["reply"]["content"] == "A pip is a tiny price step."
+    assert done["reply"]["agent_name"] == "MarketMind Tutor"
+    # it is saved like a normal answer, and the follow-up stays in the same conversation
+    conv = logged_in.get(f"/api/ai/conversations/{done['conversation']['id']}").json()
+    assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
+    r2 = logged_in.post("/api/ai/chat/stream", json={"message": "and a lot?", "conversation_id": done["conversation"]["id"]})
+    assert _stream_events(r2)[-1]["conversation"]["id"] == done["conversation"]["id"]
+
+
+def test_chat_stream_failure_gives_a_clear_message_and_keeps_the_question(logged_in):
+    provider = AnthropicProvider("test-key", "claude-test", 10, httpx.MockTransport(lambda r: httpx.Response(500)))
+    app.dependency_overrides[get_provider] = lambda: provider
+    ev = _stream_events(logged_in.post("/api/ai/chat/stream", json={"message": "hello"}))
+    assert ev[-1]["type"] == "error" and "saved" in ev[-1]["message"]
+    with engine.connect() as c:
+        assert c.execute(text("select count(*) from ai_messages where role='user'")).scalar() == 1
+
+
+def test_chat_stream_works_for_providers_that_cannot_stream_and_checks_ownership(client):
+    register(client)
+    ev = _stream_events(client.post("/api/ai/chat/stream", json={"message": "hello"}))
+    assert ev[-1]["type"] == "done" and ev[-1]["reply"]["is_setup_mode"] is True  # no AI key: the setup reply still arrives
+    conv_id = ev[-1]["conversation"]["id"]
+    client.cookies.clear()
+    register(client, email="other@example.com")
+    assert client.post("/api/ai/chat/stream", json={"message": "x", "conversation_id": conv_id}).status_code == 404

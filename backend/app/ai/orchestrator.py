@@ -2,6 +2,7 @@
 model, saves the reply and logs the call."""
 import logging
 import time
+from typing import Callable
 import uuid
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -132,7 +133,10 @@ def _title_from(message: str) -> str:
     return (t[:57] + "…") if len(t) > 60 else t
 
 
-def answer(db: Session, user: User, conversation: AIConversation, message: str, provider: Provider | None, ip: str | None) -> AIMessage:
+def answer(db: Session, user: User, conversation: AIConversation, message: str, provider: Provider | None, ip: str | None,
+           on_event: Callable[[dict], None] | None = None) -> AIMessage:
+    """on_event, when given, receives {"type": "agent"|"tool"|"text", ...} while the answer is being made, so the page can
+    show it as it is written. The saved answer is the same either way."""
     s = user.settings
     agent_code = route(message)
     if agent_code == "orchestrator":
@@ -144,6 +148,8 @@ def answer(db: Session, user: User, conversation: AIConversation, message: str, 
         if previous:
             agent_code = previous
     agent = AGENTS_BY_CODE[agent_code]
+    if on_event:
+        on_event({"type": "agent", "agent_code": agent_code, "agent_name": agent["name"]})
 
     user_msg = AIMessage(conversation_id=conversation.id, role="user", content=message)
     db.add(user_msg)
@@ -173,7 +179,16 @@ def answer(db: Session, user: User, conversation: AIConversation, message: str, 
         reply_id = uuid.uuid4()
         ctx = ToolContext(db=db, user=user, ip=ip, conversation_id=conversation.id, transport=tools_module.HTTP_TRANSPORT)
         try:
-            result = provider.run(build_system_prompt(user, s, agent_code), msgs, tool_specs(), lambda n, a: run_tool(ctx, n, a))
+            def execute(name: str, args: dict) -> dict:
+                if on_event:
+                    on_event({"type": "tool", "name": name})
+                return run_tool(ctx, name, args)
+
+            system = build_system_prompt(user, s, agent_code)
+            if on_event:
+                result = provider.run(system, msgs, tool_specs(), execute, on_text=lambda t: on_event({"type": "text", "delta": t}))
+            else:
+                result = provider.run(system, msgs, tool_specs(), execute)
             ms = int((time.perf_counter() - start) * 1000)
             text = result.text or "I could not produce an answer this time. Please try again."
             reply = AIMessage(id=reply_id, conversation_id=conversation.id, role="assistant", content=text, agent_code=agent_code,

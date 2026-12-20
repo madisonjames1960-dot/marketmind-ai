@@ -1,6 +1,10 @@
+import json
+import queue
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,7 +15,8 @@ from app.ai.tools import TOOLS
 from app.ai.providers import Provider, ProviderError, build_provider
 from app.auth.deps import client_ip, get_current_user
 from app.core.config import get_settings
-from app.core.db import get_db
+from app.core.db import SessionLocal, get_db
+from app.core.logging import log
 from app.models import AIConversation, AIMessage, User
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -124,3 +129,56 @@ def send(body: SendIn, request: Request, user: User = Depends(get_current_user),
     except ProviderError:
         raise HTTPException(502, "The AI service did not respond properly. Your message was saved — please try again in a moment.")
     return SendOut(conversation=_conv(conv), reply=_msg(reply))
+
+
+STREAM_PING_S = 10  # a small "still working" line while the model thinks, so connections don't go idle
+
+
+@router.post("/chat/stream")
+def send_stream(body: SendIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                provider: Provider | None = Depends(get_provider)):
+    """Same as /chat, but the answer arrives as it is written: one JSON object per line —
+    agent, tool, text (a piece of the answer), ping, then done (the saved answer) or error."""
+    text = body.message.strip()
+    if not text:
+        raise HTTPException(422, "Please type a message.")
+    conv_id = _own_conversation(db, user, body.conversation_id).id if body.conversation_id else None
+    user_id, ip = user.id, client_ip(request)
+    events: queue.Queue = queue.Queue()
+
+    def work() -> None:
+        with SessionLocal() as s:
+            try:
+                u = s.get(User, user_id)
+                if conv_id:
+                    conv = s.get(AIConversation, conv_id)
+                else:
+                    conv = AIConversation(user_id=user_id)
+                    s.add(conv)
+                    s.flush()
+                reply = answer(s, u, conv, text, provider, ip, on_event=events.put)
+                events.put({"type": "done", "conversation": _conv(conv).model_dump(), "reply": _msg(reply).model_dump()})
+            except ProviderError:
+                events.put({"type": "error", "message": "The AI service did not respond properly. Your message was saved — please try again in a moment."})
+            except Exception:
+                log.exception("chat stream failed", extra={"extra_fields": {"path": "/api/ai/chat/stream"}})
+                s.rollback()
+                events.put({"type": "error", "message": "Something went wrong on our side. Please try again."})
+            finally:
+                events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+
+    def lines():
+        while True:
+            try:
+                ev = events.get(timeout=STREAM_PING_S)
+            except queue.Empty:
+                yield '{"type":"ping"}\n'
+                continue
+            if ev is None:
+                return
+            yield json.dumps(ev, default=str) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
