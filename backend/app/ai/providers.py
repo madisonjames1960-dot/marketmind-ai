@@ -192,7 +192,7 @@ class GeminiProvider(OpenAIProvider):
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
     FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash")
-    REASONING_EFFORT = "low"
+    REASONING_EFFORT = "minimal"  # least thinking Gemini allows (3 Flash: minimal level; 2.5: 1,024-token budget)
     ALL_BUSY_WAIT = 2  # seconds, once, when every model said it was busy
     CALL_TIMEOUT = 35.0  # a model that takes longer than this is treated as busy and the next one is asked
 

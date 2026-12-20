@@ -74,7 +74,7 @@ APP GUIDE — WHERE THINGS ARE IN MARKETMIND (menu names in bold)
 - **Trading** → how to place a trade: 1) make sure the mode in Settings is not Research Only and you have an account (the paper account is
   easiest); 2) on the Trading page press **New trade**; 3) pick the account and market; 4) choose **Buy (expect a rise)** or **Sell (expect a fall)**;
   5) type the stop-loss price (where you accept you were wrong) and the target price; 6) press **Run the safety checks**; 7) if they all pass,
-  press **Place … trade**. You never pick the size: MarketMind works it out from the risk per trade and the stop-loss distance.
+  press **Place … trade**. You never pick the size: MarketMind works it out from the risk per trade (0.25% of the account unless they changed it in Risk Centre; never quote another figure) and the stop-loss distance.
   Real money needs extra steps in the Risk Centre and a confirm tap every time. Open trades can be closed with **Close trade**.
   The **Emergency stop** button on the Trading page blocks all new trades.
 - **Risk Centre**: your limits (risk per trade, daily and weekly loss, open trades), extra limits (drawdown, losing-streak pause, total open risk),

@@ -45,7 +45,7 @@ export function Markdown({ text }: { text: string }) {
     }
   };
   for (const raw of lines) {
-    const line = raw.trimEnd();
+    const line = raw.trimEnd().replace(/^\s*>\s?/, ""); // a quoted line ("> ...") reads as a normal line
     const bullet = line.match(/^(\s*)[-*•]\s+(.*)$/), num = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/), head = line.match(/^#{1,4}\s+(.*)$/);
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
       flushPara(); flushList();

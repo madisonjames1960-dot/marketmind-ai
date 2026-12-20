@@ -215,7 +215,7 @@ def test_busy_model_hands_the_same_call_to_the_next_model_at_once():
     def handler(req):
         body = json.loads(req.content)
         tried.append(body["model"])
-        assert body["reasoning_effort"] == "low"
+        assert body["reasoning_effort"] == "minimal"
         if body["model"] == "gemini-3.8-flash":
             return httpx.Response(503, json={"error": "overloaded"})
         return httpx.Response(200, json={"choices": [{"message": {"content": f"ok from {body['model']}"}}]})
