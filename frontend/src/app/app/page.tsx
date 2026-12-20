@@ -26,7 +26,21 @@ const ACTIONS: Record<string, string> = {
   "user.registered": "Account created", "user.login": "Logged in", "user.logout": "Logged out", "user.login_failed": "Failed login attempt",
   "settings.updated": "Settings changed", "outlook.run": "Built the weekly outlook", "settings.updated_via_chat": "Settings changed by AI (on request)", "ai.chat": "Asked the AI analyst",
   "ai.tool_call": "AI used a tool", "ai.chat_failed": "AI request failed", "user.password_changed": "Password changed",
+  "academy.add": "Added to the Academy", "academy.delete": "Removed from the Academy", "academy.retry": "Retried an Academy item",
+  "academy.strategy_edit": "Edited a strategy form", "academy.transcript": "Added a video transcript",
+  "lab.rules_confirm": "Confirmed strategy rules", "lab.rules_edit": "Edited strategy rules", "lab.run": "Started a strategy test",
+  "lab.translate": "AI wrote strategy rules",
+  "connection_created": "Added a connection", "connection_key_checked": "Checked an account key", "connection_paused": "Paused a connection",
+  "connection_resumed": "Resumed a connection", "connection_removed": "Removed a connection", "connector_token_replaced": "New MT5 connector code",
+  "mt5_connector_first_contact": "MT5 connector linked", "paper_account_reset": "Reset the paper account", "ai_sync_accounts": "AI refreshed your accounts",
 };
+
+// Names not in the list above still read as words ("some_new.event" -> "Some new event").
+function actionLabel(action: string): string {
+  if (ACTIONS[action]) return ACTIONS[action];
+  const words = action.replace(/[._]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : action;
+}
 
 const PHASES = ["Foundation", "Market research", "Weekly intelligence", "Academy", "Strategy lab", "Broker connections", "Trading + risk engine", "Optimisation"];
 
@@ -168,7 +182,7 @@ export default function Overview() {
             {d.recent_activity.length === 0 ? <p className="text-sm text-muted">Nothing yet.</p> : (
               <ul className="space-y-2 text-sm">
                 {d.recent_activity.slice(0, 5).map((a, i) => (
-                  <li key={i} className="flex justify-between gap-3"><span className="truncate text-muted">{ACTIONS[a.action] ?? a.action}</span><span className="shrink-0 text-xs text-faint">{timeAgo(a.time)}</span></li>
+                  <li key={i} className="flex justify-between gap-3"><span className="truncate text-muted">{actionLabel(a.action)}</span><span className="shrink-0 text-xs text-faint">{timeAgo(a.time)}</span></li>
                 ))}
               </ul>
             )}
