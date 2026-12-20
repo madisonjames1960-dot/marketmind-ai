@@ -45,6 +45,7 @@ export default function SettingsPage() {
       setS(next);
       if (patch.full_name) setUser({ ...user, full_name: next.full_name });
       setMsg({ ok: true, text: "Saved." });
+      if (patch.operating_mode) window.dispatchEvent(new Event("mm:mode-changed"));
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   }
 

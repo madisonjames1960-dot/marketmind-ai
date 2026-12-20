@@ -10,8 +10,8 @@ Each phase is finished, tested and working before the next one starts.
 | 4. Academy | YouTube links, PDFs, notes, CSV → study notes, strategy forms, searchable library | Upload learning material and discuss it | ✅ Built and tested |
 | 5. Strategy Lab | Backtests with real costs, unseen-data, walk-forward and Monte Carlo tests | Test a strategy on past data | ✅ Built and tested |
 | 6. Broker Connections | MT5 (PC connector), Binance, Bybit, OKX (Frankfurt gateway), paper account — read-only | See real balances and positions | ✅ Built and tested |
-| 7. Trading + Risk Engine | Trade proposals, approvals, paper trading, risk engine, emergency stop, journal | Paper trade, then restricted live trading after safety tests | Next |
-| 8. Optimisation | Strategy health, AI accuracy tracking, advanced analytics | See which strategies are getting weaker | Not started |
+| 7. Trading + Risk Engine | Trade ideas, approvals, paper trading, risk engine, emergency stop, journal, demo + locked real-money orders | Paper trade, then demo, then restricted real money after the checklist | ✅ Built and tested |
+| 8. Optimisation | Strategy health, AI accuracy tracking, advanced analytics | See which strategies are getting weaker | Next |
 
 ## What each phase needs from you
 
@@ -22,4 +22,4 @@ Each phase is finished, tested and working before the next one starts.
 | 4 | Nothing new: uses the existing Gemini key and a free private Vercel Blob store (already created). |
 | 5 | Nothing new: uses the existing Gemini, Twelve Data and Coinbase (no key) access. |
 | 6 | Read-only exchange API keys (never with withdrawal permission), and the MT5 connector running on your Windows PC. |
-| 7 | Your final "yes" to switch on live trading, only after all safety tests pass. |
+| 7 | Nothing new for paper trading. For demo/real: exchange keys with spot trading (never withdrawals), the MT5 connector v2 with trading allowed on your PC, and your own unlock (password + typed sentence) per real account. Optional: a free cron-job.org job (steps in the Risk Centre). |

@@ -33,8 +33,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => setMoreOpen(false), [path]);
   useEffect(() => {
     if (!user) return;
-    api<{ operating_mode: string; emergency_stop: boolean }>("/settings")
+    const load = () => api<{ operating_mode: string; emergency_stop: boolean }>("/settings")
       .then((s) => setMode({ mode: s.operating_mode, stop: s.emergency_stop })).catch(() => setMode(null));
+    load();
+    // Settings and the Trading page tell the badge when the mode or the emergency stop changes.
+    window.addEventListener("mm:mode-changed", load);
+    return () => window.removeEventListener("mm:mode-changed", load);
   }, [user, path]);
 
   async function logout() {

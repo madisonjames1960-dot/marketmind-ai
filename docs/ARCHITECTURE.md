@@ -118,7 +118,7 @@ Idea (AI or strategy) → Strategy rules check → Risk engine check → Executi
 | Approval-Based | AI proposes; you approve each trade. |
 | Fully Autonomous | System trades inside your risk limits. Locked until all safety tests pass. |
 
-In Phase 1 you can see the mode switch, but only Research Only can be selected. The others unlock as their phases are finished and tested.
+Since Phase 7 all four modes can be chosen in Settings. Paper Trading allows only the paper account. Fully Autonomous lets a strategy that passed the Lab approve its own ideas on paper and demo accounts only; real money always needs the user's tap.
 
 ## 7. Security
 
@@ -149,7 +149,7 @@ Add (YouTube link / file / pasted text)
 - **No AI code runs.** The AI only fills in fixed building blocks as JSON; `rules.validate()` rejects anything else. The user confirms the rules before a test.
 - **No peeking ahead:** decisions use closed candles only; trades fill at the next candle's open; if a candle touches both stop and target, the stop counts; unfinished candles are never saved or used.
 - **Step-by-step work** like the Academy: the results page calls `POST /api/lab/runs/{id}/process`; one step downloads one batch of prices or runs the full test. A lease (`meta.lease_until`) stops two tabs working on one test. Twelve Data downloads share the 8-per-minute counter.
-- Results fill checks 2–5 of the strategy form (`academy/analyse.gates`). Trading stays off: `can_trade` is false until Phase 7.
+- Results fill checks 2–5 of the strategy form (`academy/analyse.gates`). A test with verdict Passed can be switched on in Trading (Phase 7) to suggest trades.
 - Rule 1 holds: `strategy/` uses market data only, never broker or order code.
 
 ## 10. Hosting (free to start)
@@ -162,7 +162,7 @@ Add (YouTube link / file / pasted text)
 | Database | Neon PostgreSQL (with pgvector) | Free |
 | Background jobs + Redis (Phase 3+) | Upstash Redis free tier, or a small VPS | Free / ~$5 per month |
 
-When real money and autonomous trading come in (Phase 7), the backend should move to an always-on server (~$5–7/month), because a sleeping server cannot watch open trades. The risk worker and watchdog run there as a separate process from the AI.
+Phase 7 chose (with the owner) to stay free: the watchdog is the MT5 connector on his PC (checks in every minute), checks also run when the Trading page is open and from a free cron-job.org pinger. Exchange and MT5 trades keep their stop-loss AT THE BROKER, so they are protected even when MarketMind is asleep. Paper trades are checked against 5-minute candles whenever a check runs, so a stop is never missed, only recorded late. An always-on server (~$5–7/month) is still the better choice before bigger real-money use.
 
 ## 10. Broker connections (Phase 6)
 
@@ -180,4 +180,28 @@ MT5 connector [user's Windows PC] ──Bearer connector code──► Backend /
 - A key with withdraw permission is refused before any account data is read (Binance `apiRestrictions.enableWithdrawals`, Bybit `Wallet: Withdraw`, OKX `perm` contains `withdraw`).
 - The MT5 connector reads from the logged-in MT5 terminal with the official `MetaTrader5` Python package and never calls `order_send`. It never sees the MT5 password. Its code (`mmc_…`) is stored only as a SHA-256 hash; a new code revokes the old one.
 - The broker is the source of truth. Each sync stores a snapshot and a reconciliation note: positions opened/closed since last time, positions with no stop-loss at the broker, parts that could not be read, currency changes.
-- Accounts can only be `read_only` or `paper` (database check). `live_trading` is added in Phase 7 together with the risk engine.
+- Access modes (database check): `read_only`, `paper` (paper account only), `demo_trading` (demo only, switched on by the user), `live_trading` (real only, after the unlock checklist).
+
+
+## 11. Trading, risk engine and journal (Phase 7)
+
+```
+Idea (you / AI tool propose_trade / passed strategy)
+  → risk engine (app/trading/risk.py — plain code, no AI, no I/O)
+  → waiting for approval  ── your tap in the app (cookie + CSRF header) ──┐
+                          ── Fully Autonomous: strategy, paper/demo only ─┤
+  → checked AGAIN with a fresh price at approval                          ┘
+  → paper: filled at live price ± half spread + slippage (MarketMind watches stop/target on 5-minute candles)
+  → crypto: gateway /v1/trade open_protected: market buy with USDT → stop-loss SELL order at the exchange → read back;
+            not there → sold again at once
+  → MT5: queued; the PC connector (v2, only if "allow_trading" on the PC) sends the order WITH sl/tp, reads the
+         position back, sets the stop once more if missing, else closes; reports the result
+  → journal (append-only) at every step
+```
+
+- **Risk checks** (all must pass): emergency stop off; mode allows the account; account can trade (paper / demo trading on / real unlocked); fresh balance; market allowed for that account (exchanges: crypto, buy-only; MT5: forex + gold; paper: any market with a live price); safety watcher online (real money, and automatic demo trades); fresh price (crypto ≤ 5 min, others ≤ 20 min); market open; stop/target on the right sides; stop not inside costs and ≤ 20% away; target ≥ 1.5× risk after costs; open trades < max; one trade per market per account; no duplicate idea; no high-impact news for the market's currencies in the next 60 min; daily and weekly loss limits (closed results + open losses, user's time zone); size fits (risk % → only ever made smaller by the loss-limit room, the real-money caps and "no bigger than the account"); smallest broker size.
+- **Real money:** unlocked per account only after the checklist (real account, connected and fresh, key can trade and never withdraw, USD/USDT account, ≥ 5 finished paper/demo trades, ≥ 1 finished demo trade on the same broker with its stop confirmed, watcher online, caps set, emergency stop off) plus the password and the typed sentence. Caps: $2 risk a trade, $5 loss a day by default (max $10 / $25; raising needs the password). Every real trade needs the user's tap and a confirm dialog.
+- **Emergency stop:** blocks all new trades, cancels waiting ideas and queued MT5 opens, optionally closes all MarketMind trades.
+- **Gateway trading** (`gateway/mmgw/trade.py` + `brokers/*_trade.py`): three actions only (`open_protected`, `close`, `status`), USDT spot symbols only, buy-only, hard size cap `GATEWAY_MAX_ORDER_USDT` (default 1000), signed requests only, no withdrawal/transfer/margin/futures code. A lost connection during an order is reported as "unknown result" and is never retried; the user is alerted.
+- **The checker** (`app/trading/tick.py`): expires ideas, checks paper trades (crypto every 5 min, others every 15 min to fit the Twelve Data free limit), checks exchange stops and targets, scans switched-on strategies after each candle closes, and warns when the watcher goes offline while real money is unlocked. Runs from the MT5 connector's check-in, the Trading page (`POST /api/trading/refresh`), and the public, rate-limited `GET /api/cron/trading-tick` (no secret; at most once every 50 s).
+- **AI:** one trading tool, `propose_trade`, which only creates an idea. `run_tool` refuses any other trading-permission tool. Chat text never approves anything.

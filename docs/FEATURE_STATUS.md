@@ -1,4 +1,4 @@
-# Feature Status — Phase 5 (20 Dec 2026)
+# Feature Status — Phase 7 (20 Dec 2026)
 
 | Feature | Status |
 |---|---|
@@ -7,8 +7,8 @@
 | Login protection (5 wrong tries → 15 min lock), hashed passwords and sessions | ✅ Fully implemented |
 | Dashboard (honest empty values — no fake numbers) | ✅ Fully implemented |
 | Settings: profile, timezone, currency, AI answer style, experience level | ✅ Fully implemented |
-| Operating modes (Research Only active; others locked) | ✅ Fully implemented |
-| Risk limit defaults stored (0.25% / 1% / 2% / 5% / 2 positions / no leverage) | ✅ Stored — enforcement is Phase 7 |
+| Operating modes (Research Only, Paper Trading, Approval-Based, Fully Autonomous) | ✅ All four selectable since Phase 7 (live-checked Dec 20) |
+| Risk limit defaults (0.25% / 1% / 2% / 5% / 2 positions / no leverage) | ✅ Enforced by the risk engine before every trade (Phase 7) |
 | Permanent audit log (cannot be edited or deleted) | ✅ Fully implemented |
 | AI chat: threads, history, delete, 10 specialists + coordinator routing | ✅ Fully implemented |
 | AI tool system (tool loop for Anthropic and OpenAI, tools shown on each reply) | ✅ Implemented — ⏳ awaiting AI key |
@@ -102,7 +102,7 @@
 | Every test is kept (database blocks deleting) | ✅ Built and tested |
 | Tests run in small steps while the page is open (up to 3 at a time) | ✅ Built and tested |
 | 2 new AI tools (23 total): list tests, explain one test | ✅ Live-checked Dec 20: the AI Analyst read the EUR/USD test and explained it with the right numbers |
-| Can a strategy trade? | ❌ No. Always research only until Phase 7, whatever the verdict |
+| Can a strategy trade? | Since Phase 7: only a test with verdict Passed can be switched on in Trading, and its ideas still pass the risk engine |
 
 **Tests:** 155 backend tests pass (28 new for Phase 5). Website builds with no type errors.
 
@@ -123,6 +123,31 @@
 | Overview: real equity, realised P/L and fees (30 days), open P/L, positions without stop-loss | ✅ Built and tested |
 | AI tools: `get_portfolio` and `get_trade_records` now real; new `sync_my_accounts` (24 tools) | ✅ Built and tested. `get_portfolio` live-checked Dec 20 |
 | Gateway self-check `GET /api/connections/gateway-check` (fake key → each exchange must answer "key not valid" from Frankfurt) | ✅ Live-checked Dec 20: ok, region fra1, keys match, Binance/Bybit/OKX all reached |
-| Placing orders | ❌ Not possible. Accounts can only be `read_only` or `paper` (database check). Comes with the risk engine in Phase 7 |
+| Placing orders | See Phase 7 |
 
 **Tests:** 175 backend tests (19 new for Phase 6) + 10 gateway tests pass. Website builds with no type errors.
+
+
+## Phase 7 — Trading, risk engine, emergency stop, journal
+
+| Feature | Status |
+|---|---|
+| Risk engine in plain code (17 checks: emergency stop, mode, account, fresh balance, market allowed, watcher, fresh price, market open, stop/target sides, stop distance, reward ≥ 1.5× after costs, open trades, one per market, no repeats, news in next hour, daily and weekly loss, size and caps) | ✅ Built and tested (21 tests). Live-checked Dec 20: a stop 97.8% away and a target only 1.1× after costs were both blocked; a proper trade passed all 17 |
+| Trading page: new trade (check first, then place), ideas waiting for approval, open trades with close button, strategies, recent trades, 60-second refresh | ✅ Live-checked Dec 20 signed in, desktop and phone |
+| Paper trading: filled at the live price with spread and slippage, stop and target watched on 5-minute candles, result after costs | ✅ Live-checked Dec 20: Bitcoin paper trade opened at 46,509.28 and closed by hand at 46,462.8, −$73.28 pretend money (mostly the retail fee in and out) |
+| Approvals by tap only; ideas expire (yours 10 min, AI/strategy 2 h); a fresh re-check at approval; no double trades from double taps | ✅ Built and tested |
+| AI tool `propose_trade` (only creates an idea) + `get_trading_status`, `get_trade_journal` (27 tools). Chat can never approve | ✅ Built and tested. ⏳ Not tried live in the AI Analyst yet |
+| Strategy ideas: a Passed test switched on for one account suggests trades after each candle closes; Fully Autonomous approves its own ideas on paper/demo only | ✅ Built and tested. ⏳ No Passed test in the owner's account yet |
+| Emergency stop: blocks new trades, cancels waiting ideas and queued MT5 opens, optional "close all" | ✅ Live-checked Dec 20 on and off |
+| Journal page (append-only, database trigger) with Paper / Demo / Real filter | ✅ Live-checked Dec 20: idea, checks, approval, open and close all written in plain words |
+| Risk Centre: emergency status, safety watcher, limits, real-money caps ($2 a trade, $5 a day; raise needs password), accounts with demo switch and real-money checklist, free cron-job.org steps | ✅ Live-checked Dec 20 desktop |
+| Demo orders on Binance / Bybit / OKX (spot, buy only, market buy then a stop-loss order AT the exchange, read back; sold again if the stop is missing) through the Frankfurt gateway `/v1/trade` | ✅ Built and tested against fake exchanges (16 gateway tests). ⏳ Never run against a real exchange: needs the owner's demo keys with spot trading on (never withdrawals) |
+| MT5 orders through connector v2 (asks "Allow trading?" once; order sent with SL/TP; SL read back and set again or the trade closed) | ✅ Built and tested with a fake MT5 (6 tests). ⏳ Needs the owner to install v2, allow trading, turn on Algo Trading, and place a first demo trade |
+| Real money: locked per account until the checklist passes + password + typed sentence; every real trade needs a tap and a confirm | ✅ Built and tested. 🔒 Locked for every account; nothing unlocked |
+| Background checks without the app open | Free cron-job.org pinger on `GET /api/cron/trading-tick` (owner sets it up; optional). Live-checked: answers `ran: true`, then "too soon" within 50 s |
+
+**Tests:** 227 backend tests (52 new for Phase 7) + 26 gateway tests pass. Website builds with no type errors.
+
+**Live check, Dec 20 (signed in as the owner, pretend money only):** mode switched to Paper Trading, one Bitcoin paper trade placed and closed, emergency stop on and off, mode put back to Research Only. These journal lines stay in his journal by design. Found and fixed: the mode badge in the menu did not change until the next page (now updates at once).
+
+**Known limits:** paper crypto uses Coinbase retail fees (about 0.8% in and out) like the Strategy Lab, so pretend results look worse than an exchange (~0.2%). Real forex trades at 0.25% of a $300 account are usually below one micro lot and will be refused as too small. Trailing stops can't be switched on yet. Strategy exits: exit signal or time limit only.

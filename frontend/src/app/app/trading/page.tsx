@@ -300,6 +300,7 @@ export default function TradingPage() {
       setToast({ text: on ? `Emergency stop is ON.${closeAll ? ` Closing ${r.closing} trade(s).` : ""}${r.problems.length ? " Problems: " + r.problems.join("; ") : ""}` : "Emergency stop is off.", ok: true });
     } catch (e) { setToast({ text: (e as Error).message, ok: false }); }
     setBusy(false); setStopAsk(false); load();
+    window.dispatchEvent(new Event("mm:mode-changed"));
   }
 
   if (err) return <p className="px-6 py-10 text-sm text-down">{err}</p>;

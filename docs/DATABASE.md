@@ -61,7 +61,7 @@ All three belong to a user (`ON DELETE CASCADE`). Deleting a source deletes its 
 
 | Table | Holds |
 |---|---|
-| `connected_accounts` | One row per account: provider (`paper`, `binance`, `bybit`, `okx`, `mt5`), name, `demo`/`live`, access mode (only `read_only` or `paper` allowed — database check), status, masked account number (last 4), currency, permissions the broker reported for the key, capabilities (MT5 server, leverage), last sync time and last error. |
+| `connected_accounts` | One row per account: provider (`paper`, `binance`, `bybit`, `okx`, `mt5`), name, `demo`/`live`, access mode (`read_only`, `paper`, `demo_trading` on demo only, `live_trading` on real only — database check since `0008`), `live_unlocked_at` (Phase 7), status, masked account number (last 4), currency, permissions the broker reported for the key, capabilities (MT5 server, leverage), last sync time and last error. |
 | `encrypted_credentials` | The sealed API key (base64 sealed box — only the Frankfurt gateway can open it), which gateway key sealed it, and the last 4 characters of the API key for display. No plain key or secret is ever stored. |
 | `connector_tokens` | MT5 connector codes, stored only as SHA-256 hashes, with last-used and revoked times. |
 | `portfolio_snapshots` | What the broker reported at one moment: currency, equity, available, margin used, open P/L, balances, positions, open orders (JSON) and the reconciliation checks. |
@@ -69,11 +69,22 @@ All three belong to a user (`ON DELETE CASCADE`). Deleting a source deletes its 
 
 All belong to an account that belongs to a user (`ON DELETE CASCADE`): removing a connection deletes its sealed key, codes, snapshots and copied history.
 
+## Phase 7 tables (built) — migration `0008`
+
+| Table | Holds |
+|---|---|
+| `trade_proposals` | Every trade idea (from you, the AI or a strategy): account, market, side, price when checked, stop-loss, target, risk %, risk amount, size, source, reason, status (`blocked`, `waiting`, `approved`, `placed`, `failed`, `rejected`, `expired`), the full risk-engine result (JSON), unique idempotency key (no double trades), expiry and who decided (`you`, `autonomous`, `risk_engine`, `expired`, `emergency_stop`). A database check keeps the stop and target on the right sides. |
+| `trade_positions` | Each trade MarketMind opened: money (`paper`/`demo`/`real`), provider, market and broker symbol, side, size, entry, stop, target, status (`opening`, `open`, `closing`, `closed`, `failed`), stop confirmed at the broker, exit price, close reason, result after costs, broker references (order ids, MT5 ticket). |
+| `trade_orders` | Every instruction sent to an exchange or queued for the MT5 connector, with the answer (`queued`, `picked`, `done`, `failed`, `cancelled`). |
+| `trade_journal` | Plain-word line for every idea, check, decision, order, fill, close, mode change, emergency stop and unlock. **Append-only:** a database trigger refuses UPDATE and DELETE (rows go only when the user account is deleted). |
+| `strategy_activations` | A Strategy Lab test with verdict Passed switched on for one account: rules copy, market, timeframe, last candle checked, last note. |
+
+New columns: `user_settings.emergency_stop / emergency_reason / emergency_at / live_max_risk_usd (default 2, max 10) / live_daily_loss_usd (default 5, max 25)`; `connected_accounts.live_unlocked_at`.
+
 ## Later-phase tables (planned)
 
 | Phase | Tables |
 |---|---|
-| 7 | `trade_proposals`, `orders` (with unique idempotency key to block duplicate orders), `fills`, `positions`, `paper_orders`, `risk_limits`, `risk_events`, `trade_journal` (append-only) |
 | 8 | `agent_runs` scoring, `strategy_health` |
 
 ## Retention
