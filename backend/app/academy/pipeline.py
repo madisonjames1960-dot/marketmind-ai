@@ -124,7 +124,7 @@ def _read_youtube(db: Session, src: AcademySource) -> dict:
         _log_call(db, src, "academy_transcribe", model, int((time.perf_counter() - t0) * 1000), usage)
     except gemini.GeminiError as e:
         _log_call(db, src, "academy_transcribe", "", int((time.perf_counter() - t0) * 1000), error=str(e))
-        if e.kind in ("quota", "busy"):
+        if e.kind in ("quota", "busy", "timeout"):
             waited = _quota_wait(src, "video reading")
             if waited:
                 return waited
@@ -218,7 +218,7 @@ def _read_pdf_with_ai(db: Session, src: AcademySource, data: bytes, page_count: 
         _log_call(db, src, "academy_read_pdf", model, int((time.perf_counter() - t0) * 1000), usage)
     except gemini.GeminiError as e:
         _log_call(db, src, "academy_read_pdf", "", int((time.perf_counter() - t0) * 1000), error=str(e))
-        if e.kind in ("quota", "busy"):
+        if e.kind in ("quota", "busy", "timeout"):
             waited = _quota_wait(src, "reading the scanned PDF")
             if waited:
                 return waited
@@ -263,7 +263,7 @@ def _analyse(db: Session, src: AcademySource) -> dict:
             _log_call(db, src, "academy_notes", model, int((time.perf_counter() - t0) * 1000), usage)
         except (gemini.GeminiError, ValueError) as e:
             _log_call(db, src, "academy_notes", "", int((time.perf_counter() - t0) * 1000), error=str(e))
-            if isinstance(e, gemini.GeminiError) and e.kind in ("quota", "busy"):
+            if isinstance(e, gemini.GeminiError) and e.kind in ("quota", "busy", "timeout"):
                 waited = _quota_wait(src, "study notes")
                 if waited:
                     return waited
@@ -317,7 +317,7 @@ def _index(db: Session, src: AcademySource) -> dict:
         _log_call(db, src, "academy_embed", get_settings().gemini_embedding_model, int((time.perf_counter() - t0) * 1000))
     except gemini.GeminiError as e:
         _log_call(db, src, "academy_embed", get_settings().gemini_embedding_model, int((time.perf_counter() - t0) * 1000), error=str(e))
-        if e.kind in ("quota", "busy"):
+        if e.kind in ("quota", "busy", "timeout"):
             waited = _quota_wait(src, "search setup")
             if waited:
                 return waited

@@ -128,7 +128,7 @@ def translate_rules(spec_id: str, body: TranslateIn, request: Request, user: Use
         db.add(ModelInvocation(user_id=user.id, provider="gemini", model="unknown", task="lab_translate", input_ref=str(sp.id),
                                latency_ms=int((time.perf_counter() - t0) * 1000), status="error", error=str(e)[:500]))
         db.commit()
-        msg = ("Google's AI is busy right now. Wait a minute and try again." if e.kind in ("quota", "busy")
+        msg = ("Google's AI is busy right now. Wait a minute and try again." if e.kind in ("quota", "busy", "timeout")
                else f"The AI couldn't do this right now: {e}")
         raise HTTPException(503, msg) from None
     db.add(ModelInvocation(user_id=user.id, provider="gemini", model=out["model"] or "unknown", task="lab_translate", input_ref=str(sp.id),
