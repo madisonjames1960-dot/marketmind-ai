@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     gateway_public_key: str = ""  # base64 X25519 public key (not secret)
     paper_start_balance: float = 10000.0
 
+    # Phone/computer alerts (Web Push). Make a key pair once; the public key is not secret.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "https://marketmind-ai-weld.vercel.app"
+
     # Run database upgrades automatically when the server starts (used on Vercel).
     auto_migrate: bool = False
 

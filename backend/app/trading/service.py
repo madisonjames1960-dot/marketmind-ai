@@ -274,7 +274,8 @@ def evaluate(db: Session, user: User, acct: ConnectedAccount, symbol: str, side:
     inp = RiskInput(
         symbol=symbol, asset_class=m["asset_class"], side=side, entry=float(price or 0), stop=float(stop), target=float(target),
         risk_pct=float(risk_pct if risk_pct is not None else st.risk_per_trade_pct), round_trip_cost_pct=rtc,
-        provider=acct.provider, money=money, access_mode=acct.access_mode, live_unlocked=acct.live_unlocked_at is not None,
+        provider=acct.provider, money=money, access_mode=acct.access_mode,
+        live_unlocked=acct.live_unlocked_at is not None and (money != "real" or real_money_allowed(db, user)),
         account_connected=state["connected"], account_data_fresh=state["fresh"], currency=state["currency"],
         equity=state["equity"], spendable=state["spendable"], quote_to_usd=rate or 1.0,
         market_allowed=allowed and (rate is not None or not price), market_reason=why or ("" if rate or not price else
@@ -428,6 +429,13 @@ def approve(db: Session, user: User, p: TradeProposal, by: str = "you", now: dat
         _open_crypto(db, user, acct, p, pos, now)
     elif acct.provider == "mt5":
         _queue_mt5(db, user, acct, p, pos, now)
+    if p.signal_id and by == "you":  # approving a trade made from a signal counts as taking that signal
+        from app.models import SignalResponse
+        r = db.scalar(select(SignalResponse).where(SignalResponse.signal_id == p.signal_id, SignalResponse.user_id == user.id))
+        if r is None:
+            db.add(SignalResponse(signal_id=p.signal_id, user_id=user.id, action="took", size={"text": "Placed through MarketMind."}, at=now))
+        else:
+            r.action = "took"
     return pos
 
 
@@ -931,6 +939,11 @@ def set_account_trading(db: Session, user: User, acct: ConnectedAccount, on: boo
                       account_id=acct.id)
 
 
+def real_money_allowed(db: Session, user: User) -> bool:
+    from app.core.platform import real_money_allowed as allowed
+    return allowed(db, user)
+
+
 def live_checklist(db: Session, user: User, acct: ConnectedAccount, now: datetime | None = None) -> list[dict]:
     now = now or utcnow()
     st = settings_of(db, user)
@@ -956,6 +969,8 @@ def live_checklist(db: Session, user: User, acct: ConnectedAccount, now: datetim
         ("caps", f"Small caps set: ${st.live_max_risk_usd:g} a trade, ${st.live_daily_loss_usd:g} a day", True),
         ("emergency_off", "Emergency stop is off", not st.emergency_stop),
     ]
+    if not real_money_allowed(db, user):
+        items.insert(0, ("owner_allows", "The owner allows real money for your account", False))
     return [{"key": k, "label": label, "ok": bool(ok)} for k, label, ok in items]
 
 

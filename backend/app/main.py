@@ -18,6 +18,9 @@ from app.brokers.router import router as brokers_router
 from app.strategy.router import router as lab_router
 from app.trading.router import router as trading_router
 from app.mind.router import router as mind_router
+from app.admin.router import router as admin_router
+from app.admin.me import router as me_router
+from app.signals.router import router as signals_router
 
 setup_logging()
 settings = get_settings()
@@ -99,5 +102,5 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."}, status_code=500)
 
 
-for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router, trading_router, mind_router):
+for r in (auth_router, settings_router, ai_router, system_router, market_router, intelligence_router, academy_router, lab_router, brokers_router, trading_router, mind_router, admin_router, me_router, signals_router):
     app.include_router(r, prefix="/api")

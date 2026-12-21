@@ -42,6 +42,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Approval (Dec 21): new accounts wait until the owner approves them. NULL = waiting.
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
     settings: Mapped["UserSettings"] = relationship(back_populates="user", uselist=False, cascade="all, delete-orphan")
 
@@ -78,6 +81,9 @@ class UserSettings(Base):
     max_losing_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
     losing_streak_pause_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=24, server_default="24")
     max_open_risk_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.5, server_default="0.5")
+    # Signals (Dec 21): the balance used to work out sizes for signals placed by hand, and alerts on/off.
+    signal_balance: Mapped[float | None] = mapped_column(Float)
+    signal_alerts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="settings")
@@ -575,6 +581,7 @@ class TradeProposal(Base):
     source: Mapped[str] = mapped_column(String(10), nullable=False)  # you | ai | strategy | mind
     activation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("strategy_activations.id", ondelete="SET NULL"))
     mind_activation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("mind_activations.id", ondelete="SET NULL"))
+    signal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("signals.id", ondelete="SET NULL"))
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="blocked")
     risk_check: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -794,3 +801,102 @@ class MindDecision(Base):
     data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     __table_args__ = (Index("ix_mind_decisions_user_time", "user_id", "at"), Index("ix_mind_decisions_activation", "activation_id", "at"))
+
+
+# ---------------------------------------------------------------- Dec 21: approved users, signals, phone alerts
+
+class PlatformSettings(Base):
+    """One row (id 1). Only the owner can change it, on the Admin page."""
+
+    __tablename__ = "platform_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signups_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    max_users: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    others_real_money: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    signals_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    limit_ai: Mapped[int] = mapped_column(Integer, nullable=False, default=30)        # AI chat questions a day
+    limit_academy: Mapped[int] = mapped_column(Integer, nullable=False, default=5)    # Academy items a day
+    limit_lab: Mapped[int] = mapped_column(Integer, nullable=False, default=5)        # Strategy Lab tests a day
+    limit_mind: Mapped[int] = mapped_column(Integer, nullable=False, default=2)       # Market Mind studies a day
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_platform_one_row"),
+        CheckConstraint("max_users BETWEEN 1 AND 10000", name="ck_platform_max_users"),
+        CheckConstraint("limit_ai >= 0 AND limit_academy >= 0 AND limit_lab >= 0 AND limit_mind >= 0", name="ck_platform_limits"),
+    )
+
+
+class PushSubscription(Base):
+    """A phone or computer that gets alerts (Web Push). Only the browser's public keys are kept."""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200), nullable=False)
+    auth: Mapped[str] = mapped_column(String(100), nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Signal(Base):
+    """A trade signal for placing by hand. Made only from the owner's newest PROVEN Market Mind study for the
+    market type right now. The same signal goes to every approved user; each user's size is worked out from
+    their own balance and risk. The result (target, stop, strategy exit, time limit) is tracked from prices."""
+
+    __tablename__ = "signals"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    symbol: Mapped[str] = mapped_column(String(40), nullable=False)
+    timeframe: Mapped[str] = mapped_column(String(8), nullable=False)
+    candle: Mapped[str] = mapped_column(String(40), nullable=False)  # the closed candle that gave the signal
+    side: Mapped[str] = mapped_column(String(4), nullable=False)
+    entry: Mapped[float] = mapped_column(Float, nullable=False)
+    stop_loss: Mapped[float] = mapped_column(Float, nullable=False)
+    take_profit: Mapped[float] = mapped_column(Float, nullable=False)
+    size_factor: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)  # 0.5 when the market type reading is only fairly sure
+    regime: Mapped[str | None] = mapped_column(String(30))
+    confidence: Mapped[float | None] = mapped_column(Float)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    config_key: Mapped[str | None] = mapped_column(String(80))
+    strategy_name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    max_bars: Mapped[int | None] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    proof: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    take_by: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)  # too late to enter after this
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open")
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    result_r: Mapped[float | None] = mapped_column(Float)  # profit or loss in "R" (1R = the risk to the stop), before costs
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_checked_candle: Mapped[str | None] = mapped_column(String(40))
+
+    __table_args__ = (
+        Index("uq_signal_candle", "symbol", "timeframe", "candle", unique=True),
+        Index("ix_signals_time", "created_at"),
+        CheckConstraint("side IN ('buy','sell')", name="ck_signal_side"),
+        CheckConstraint("status IN ('open','target','stop','strategy_exit','time_limit','cancelled')", name="ck_signal_status"),
+        CheckConstraint("(side = 'buy' AND stop_loss < entry AND take_profit > entry) OR "
+                        "(side = 'sell' AND stop_loss > entry AND take_profit < entry)", name="ck_signal_stop_side"),
+    )
+
+
+class SignalResponse(Base):
+    """What one user did with a signal: took it or skipped it."""
+
+    __tablename__ = "signal_responses"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_id)
+    signal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("signals.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    action: Mapped[str] = mapped_column(String(10), nullable=False)  # took | skipped
+    size: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)  # the size shown when they answered
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        Index("uq_signal_response", "signal_id", "user_id", unique=True),
+        CheckConstraint("action IN ('took','skipped')", name="ck_signal_action"),
+    )

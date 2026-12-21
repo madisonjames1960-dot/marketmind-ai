@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.deps import client_ip, get_current_user
+from app.auth.deps import require_owner, client_ip, get_current_user
 from app.brokers import gateway, portfolio, service
 from app.brokers.service import ConnectError
 from app.core import audit
@@ -70,7 +70,7 @@ def list_connections(user: User = Depends(get_current_user), db: Session = Depen
 
 
 @router.get("/connections/gateway-check")
-def gateway_check(user: User = Depends(get_current_user)):
+def gateway_check(user: User = Depends(require_owner)):
     """Proves the whole path works without touching any real account: the gateway is up in Frankfurt, holds the
     matching key, accepts our signature, opens a sealed (fake) key, and each exchange answers 'key not valid'."""
     from app.brokers import vault

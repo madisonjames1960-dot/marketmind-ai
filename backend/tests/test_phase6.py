@@ -118,7 +118,9 @@ def test_key_is_sealed_checked_and_never_stored_in_plain_text(logged_in, gw):
     assert listing["accounts"][0]["key_hint"] == "…abcd" and API_SECRET not in str(listing)
     # the main app has only the public key: there is no way to open a sealed key here
     from app.brokers import vault
-    assert not hasattr(vault, "open_sealed") and "PRIVATE" not in str(get_settings().model_dump()).upper()
+    # (the only private key the backend may hold is the Web Push signing key, which can't open broker keys)
+    names = [k.upper() for k in get_settings().model_dump()]
+    assert not hasattr(vault, "open_sealed") and [k for k in names if "PRIVATE" in k] == ["VAPID_PRIVATE_KEY"]
 
 
 def test_key_that_can_withdraw_is_refused_and_not_kept(logged_in, gw):

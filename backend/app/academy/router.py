@@ -14,6 +14,8 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.logging import log
 from app.models import AcademySource, StrategySpec, User
+from app.core.platform import check_limit
+from app.core.db import SessionLocal
 
 router = APIRouter(prefix="/academy", tags=["academy"])
 
@@ -86,6 +88,7 @@ class YoutubeIn(BaseModel):
 
 @router.post("/sources/youtube", status_code=201)
 def add_youtube(body: YoutubeIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_limit(db, user, "academy")
     vid = extract.youtube_id(body.url)
     if not vid:
         raise HTTPException(422, "That doesn't look like a YouTube video link. Copy the link from the video's Share button.")
@@ -108,6 +111,7 @@ class TextIn(BaseModel):
 
 @router.post("/sources/text", status_code=201)
 def add_text(body: TextIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_limit(db, user, "academy")
     content = body.text.replace("\r\n", "\n").replace("\x00", "").strip()
     src = _new(db, user, request, kind="note", title=body.title.strip(), text=content, text_source="pasted", size_bytes=len(content.encode()))
     return _summary(src)
@@ -165,6 +169,7 @@ def _safe_name(name: str) -> str:
 
 @router.post("/upload", status_code=201)
 async def upload_small(request: Request, filename: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_limit(db, user, "academy")
     """Files up to 4 MB come straight here. Bigger files go to the private file store first (see /sources/file)."""
     data = bytearray()
     async for part in request.stream():
@@ -183,6 +188,8 @@ class ClientTokenIn(BaseModel):
 def client_token(body: ClientTokenIn, user: User = Depends(get_current_user)):
     """The browser asks here before putting a big file (over 4 MB) straight into the private file store.
     The permission only covers this user's own folder, PDF/text/CSV files, and the size limit."""
+    with SessionLocal() as db:
+        check_limit(db, user, "academy")
     if not blob.configured():
         raise HTTPException(503, "The private file store isn't connected yet, so only files up to 4 MB work.")
     if body.type != "blob.generate-client-token":
@@ -201,6 +208,7 @@ class StoredFileIn(BaseModel):
 
 @router.post("/sources/file", status_code=201)
 def add_stored_file(body: StoredFileIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_limit(db, user, "academy")
     """A big file the browser already put in the private file store. We check it is ours, then read it."""
     if not blob.configured():
         raise HTTPException(503, "The private file store isn't connected yet.")

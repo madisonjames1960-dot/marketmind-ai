@@ -184,8 +184,8 @@ def test_ai_can_only_create_ideas(logged_in, market):
         r = run_tool(ctx, "propose_trade", {"market": "EUR/USD", "side": "buy", "stop_loss": 1.095, "take_profit": 1.11,
                                             "reason": "Test idea"})
         assert r["idea_status"] == "waiting_for_user_approval" and r["account"] == "Practice"
-        # no tool can approve: every trading-permission tool except propose_trade is refused
-        assert [t.name for t in TOOLS_BY_NAME.values() if t.permission == "trading"] == ["propose_trade"]
+        # no tool can approve: the only trading tools make ideas (find_trade_now uses a proven signal's own levels)
+        assert [t.name for t in TOOLS_BY_NAME.values() if t.permission == "trading"] == ["propose_trade", "find_trade_now"]
         st = run_tool(ctx, "get_trading_status", {})
         assert len(st["ideas_waiting_for_approval"]) == 1 and st["ideas_waiting_for_approval"][0]["source"] == "ai"
         assert run_tool(ctx, "get_trade_journal", {})["data_available"]

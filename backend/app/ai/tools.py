@@ -259,12 +259,103 @@ def propose_trade(ctx: ToolContext, args: dict) -> dict:
     audit.record(ctx.db, "ai.trade_idea", "ai", ctx.user.id, {"proposal": str(p.id), "status": p.status}, ctx.ip)
     ctx.db.commit()
     v = T.proposal_view(p, acct)
-    return {"idea_status": "waiting_for_user_approval" if p.status == "waiting" else "blocked_by_safety_checks",
+    return {"proposal_id": str(p.id), "idea_status": "waiting_for_user_approval" if p.status == "waiting" else "blocked_by_safety_checks",
             "account": acct.label, "money": v["money"], "market": v["market"], "side": v["side"], "price_when_checked": v["entry_price"],
             "stop_loss": v["stop_loss"], "take_profit": v["take_profit"], "risk_amount": v["risk_amount"], "currency": v["currency"],
             "failed_checks": [c["label"] + ": " + c["detail"] for c in v["checks"] if not c["ok"]], "notes": v["notes"],
-            "note": "This is only an idea. You cannot approve it. Tell the user it waits on the Trading page for their tap "
-                    "(if it passed), or explain which checks blocked it."}
+            "note": "This is only an idea. You cannot approve it. Tell the user it waits for their tap on Approve or Reject, "
+                    "shown under your answer and on the Trading page (if it passed), or explain which checks blocked it."}
+
+
+def find_trade_now(ctx: ToolContext, args: dict) -> dict:
+    """'I want to trade today': finds an open signal from a PROVEN Market Mind strategy and prepares it as a trade
+    idea on the user's account. The risk engine checks it; it then waits for the user's tap on Approve or Reject.
+    It never approves, places or invents levels: entry, stop-loss and take-profit come from the signal."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select as sel
+
+    from app.models import ConnectedAccount, Signal
+    from app.signals import engine
+    from app.trading import markets as MK
+    from app.trading import prices
+    from app.trading import service as T
+    now = datetime.now(timezone.utc)
+    try:
+        engine.run(ctx.db, now, seconds=20)
+    except Exception:
+        ctx.db.rollback()
+    want = find(str(args.get("market") or "")) if args.get("market") else None
+    open_ = [s for s in ctx.db.scalars(sel(Signal).where(Signal.status == "open", Signal.take_by > now)).all()
+             if not want or s.symbol == want["symbol"]]
+    if not open_:
+        mk = engine.markets_view(ctx.db, now)
+        return {"trade_found": False, "decision": "NO TRADE",
+                "why_per_market": [{"market": m["market"], "timeframe": m["timeframe"], "now": m["now"]} for m in mk][:12],
+                "note": "There is no trade today: Market Mind only trades a strategy that proved itself for the market type right now. "
+                        "Say so plainly and kindly, give the main reason, and do NOT suggest a trade of your own instead."}
+    accts = ctx.db.scalars(sel(ConnectedAccount).where(ConnectedAccount.user_id == ctx.user.id)).all()
+    usable = [a for a in accts if a.provider == "paper" or a.access_mode in ("demo_trading", "live_trading")]
+    name = str(args.get("account") or "").strip().lower()
+    if name:
+        acct = next((a for a in usable if name in a.label.lower() or name == str(a.id)), None)
+        if not acct:
+            return {"error": "No account with trading switched on matches that. Accounts that can trade: "
+                    + (", ".join(a.label for a in usable) or "none (add a paper account on the Connections page)") + "."}
+    elif len(usable) == 1:
+        acct = usable[0]
+    elif not usable:
+        return {"error": "No account can trade yet. The user can add a paper account on the Connections page, or switch on demo trading in the Risk Centre."}
+    else:
+        return {"needs_account": True, "accounts": [{"label": a.label, "money": MK.money_kind(a.provider, a.environment)} for a in usable],
+                "note": "Ask the user which account to use, then call this tool again with account."}
+    money = MK.money_kind(acct.provider, acct.environment)
+
+    def score(s):
+        return ((s.proof or {}).get("this_type") or {}).get("mean_r") or 0
+    tried = []
+    for s in sorted(open_, key=score, reverse=True):
+        ok, why = MK.can_trade(acct.provider, s.symbol, s.side)
+        if not ok:
+            tried.append(f"{s.symbol}: {why}")
+            continue
+        q = prices.fresh_quote(ctx.db, s.symbol, now)
+        price = q.get("price")
+        if not price:
+            tried.append(f"{s.symbol}: no live price right now")
+            continue
+        one_r = abs(s.entry - s.stop_loss)
+        past = (price - s.entry) if s.side == "buy" else (s.entry - price)
+        if past > one_r * engine.DRIFT_OF_RISK or (s.side == "buy" and not s.stop_loss < price < s.take_profit) \
+                or (s.side == "sell" and not s.take_profit < price < s.stop_loss):
+            tried.append(f"{s.symbol}: the price already moved too far from the signal")
+            continue
+        st = T.settings_of(ctx.db, ctx.user)
+        reason = (f"From a Market Mind signal you asked for in chat. {s.reason}")[:1000]
+        try:
+            p = T.create_proposal(ctx.db, ctx.user, account_id=acct.id, symbol=s.symbol, side=s.side, stop_loss=s.stop_loss,
+                                  take_profit=s.take_profit, source="mind", reason=reason,
+                                  risk_pct=round(st.risk_per_trade_pct * (s.size_factor or 1), 4),
+                                  idempotency=f"chat:{ctx.user.id}:{s.id}:{acct.id}"[:80], now=now)
+        except T.TradingError as e:
+            ctx.db.rollback()
+            tried.append(f"{s.symbol}: {e.message}")
+            continue
+        p.signal_id = s.id
+        audit.record(ctx.db, "ai.trade_from_signal", "ai", ctx.user.id, {"proposal": str(p.id), "signal": str(s.id), "status": p.status}, ctx.ip)
+        ctx.db.commit()
+        v = T.proposal_view(p, acct)
+        return {"proposal_id": str(p.id), "trade_found": True,
+                "idea_status": "waiting_for_user_approval" if p.status == "waiting" else "blocked_by_safety_checks",
+                "account": acct.label, "money": money, "market": v["market"], "side": v["side"], "price_now": v["entry_price"],
+                "stop_loss": v["stop_loss"], "take_profit": v["take_profit"], "risk_amount": v["risk_amount"], "currency": v["currency"],
+                "strategy": s.strategy_name, "market_type": s.regime, "proof": s.proof,
+                "failed_checks": [c["label"] + ": " + c["detail"] for c in v["checks"] if not c["ok"]],
+                "note": "The trade is ready but NOT placed. Tell the user to tap Approve or Reject under your answer. If safety checks "
+                        "blocked it, explain which ones in plain words (for example: switch to Approval-Based mode in Settings)."
+                        + (" This is REAL money." if money == "real" else "")}
+    return {"trade_found": False, "decision": "NO TRADE", "why": tried,
+            "note": "There were signals, but none could be prepared on this account. Explain why plainly. Don't suggest a trade of your own."}
 
 
 def search_my_chats(ctx: ToolContext, args: dict) -> dict:
@@ -764,6 +855,13 @@ TOOLS: list[Tool] = [
              "account": {"type": "string", "description": "Account label; default is the paper account"},
              "reason": {"type": "string", "description": "Short plain reason, with the facts it rests on"}},
              "required": ["market", "side", "stop_loss", "take_profit"]}, propose_trade),
+    Tool("find_trade_now", "Use when the user says they want to trade now or today, or asks you to find and set up a trade for them. "
+         "It looks for an open signal from a strategy that PROVED itself for the current market type, and prepares it as a trade on "
+         "their account with the signal's own stop-loss and take-profit. It never places it: the user taps Approve or Reject. "
+         "When nothing qualifies it returns NO TRADE with the reasons.",
+         "trading", {"type": "object", "properties": {
+             "market": {"type": "string", "description": "Only if the user named a market"},
+             "account": {"type": "string", "description": "Account label, if the user named one"}}}, find_trade_now),
     Tool("update_my_preferences", "Change the user's answer style, experience level or timezone when they ask. Cannot change operating mode or risk limits.",
          "workflow", {"type": "object", "properties": {"answer_style": {"type": "string", "enum": ["simple", "detailed"]},
                                                         "experience_level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]},
@@ -771,7 +869,7 @@ TOOLS: list[Tool] = [
 ]
 TOOLS_BY_NAME = {t.name: t for t in TOOLS}
 # The ONLY trading tool the chat may run. It creates an idea; approval needs the user's tap in the app.
-TRADING_TOOLS_ALLOWED = {"propose_trade"}
+TRADING_TOOLS_ALLOWED = {"propose_trade", "find_trade_now"}
 
 
 def run_tool(ctx: ToolContext, name: str, args: dict) -> dict:

@@ -10,7 +10,12 @@ from app.core import audit
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.security import hash_password, hash_token, new_session_token, password_problems, verify_password
-from app.models import LoginAttempt, SessionToken, User, UserSettings
+from app.core import notify
+from app.core.platform import platform
+from app.models import AuditEvent, LoginAttempt, SessionToken, User, UserSettings
+
+PENDING_TEXT = "Thanks! Your account is made and waits for the owner's approval. You can log in once it's approved."
+SIGNUPS_PER_IP_HOUR = 5
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -45,10 +50,13 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     role: str
+    is_owner: bool = False
+    status: str = "approved"
 
 
 def user_out(u: User) -> UserOut:
-    return UserOut(id=str(u.id), email=u.email, full_name=u.full_name, role=u.role)
+    return UserOut(id=str(u.id), email=u.email, full_name=u.full_name, role=u.role, is_owner=u.role == "owner",
+                   status="approved" if u.approved_at else "pending")
 
 
 def _start_session(db: Session, user: User, request: Request, response: Response) -> None:
@@ -86,23 +94,50 @@ def _valid_timezone(tz: str | None) -> str:
         return "Africa/Lagos"
 
 
-@router.post("/register", response_model=UserOut, status_code=201)
+@router.post("/register", status_code=201)
 def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """The very first account on an empty site becomes the owner and is signed in. Everyone after that waits
+    for the owner's approval (Admin page) and is not signed in."""
     problems = password_problems(body.password)
     if problems:
         raise HTTPException(422, "Password needs " + ", ".join(problems) + ".")
     email = body.email.lower()
+    ip = client_ip(request)
+    first = not db.scalar(select(User.id).limit(1))
+    if not first:
+        p = platform(db)
+        if not p.signups_open:
+            raise HTTPException(403, "Sign-ups are closed right now.")
+        if ip:
+            hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+            recent = db.scalar(select(func.count()).select_from(AuditEvent).where(
+                AuditEvent.action == "user.registered", AuditEvent.ip_address == ip, AuditEvent.created_at > hour_ago)) or 0
+            if recent >= SIGNUPS_PER_IP_HOUR:
+                raise HTTPException(429, "Too many sign-ups from here. Please try again in an hour.")
     if db.scalar(select(User.id).where(func.lower(User.email) == email)):
         raise HTTPException(409, "An account with this email already exists. Please log in.")
-    user = User(email=email, full_name=body.full_name, password_hash=hash_password(body.password))
+    if not first and (db.scalar(select(func.count()).select_from(User).where(User.is_active.is_(True))) or 0) >= platform(db).max_users:
+        raise HTTPException(403, "MarketMind is full right now. Please try again later.")
+    now = datetime.now(timezone.utc)
+    user = User(email=email, full_name=body.full_name, password_hash=hash_password(body.password),
+                role="owner" if first else "member", approved_at=now if first else None)
     user.settings = UserSettings(timezone=_valid_timezone(body.timezone))
     db.add(user)
     db.flush()
-    _start_session(db, user, request, response)
-    user.last_login_at = datetime.now(timezone.utc)
-    audit.record(db, "user.registered", "auth", user.id, ip=client_ip(request))
+    audit.record(db, "user.registered", "auth", user.id, {"waiting": not first}, ip=ip)
+    if first:
+        _start_session(db, user, request, response)
+        user.last_login_at = now
+        db.commit()
+        return user_out(user).model_dump()
+    from app.core.platform import owner
+    o = owner(db)
+    if o:
+        notify.alert(db, o.id, "signup", f"New sign-up: {user.full_name}",
+                     f"{user.full_name} ({user.email}) wants to use MarketMind. Approve or block them on the Admin page.", "/app/admin",
+                     tag="signup")
     db.commit()
-    return user_out(user)
+    return {"status": "pending", "message": PENDING_TEXT}
 
 
 @router.post("/login", response_model=UserOut)
@@ -126,6 +161,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         audit.record(db, "user.login_failed", "auth", user.id if user else None, {"email": email}, ip)
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email or password is not correct.")
+
+    if user.approved_at is None:
+        audit.record(db, "user.login_waiting", "auth", user.id, ip=ip)
+        db.commit()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your account is waiting for the owner's approval. You can log in once it's approved.")
 
     _start_session(db, user, request, response)
     user.last_login_at = datetime.now(timezone.utc)

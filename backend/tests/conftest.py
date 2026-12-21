@@ -40,7 +40,7 @@ def no_real_waits(monkeypatch):
 def clean_db():
     yield
     with engine.begin() as c:
-        c.execute(text("TRUNCATE users, sessions, login_attempts, audit_events, ai_conversations, ai_messages, model_invocations CASCADE"))
+        c.execute(text("TRUNCATE users, sessions, login_attempts, audit_events, ai_conversations, ai_messages, model_invocations, signals, platform_settings CASCADE"))
     app.dependency_overrides.clear()
 
 
@@ -51,8 +51,18 @@ def client():
         yield c
 
 
-def register(client, email="ilias@example.com", password="StrongPass123", name="Ilias Test"):
-    return client.post("/api/auth/register", json={"full_name": name, "email": email, "password": password, "timezone": "Africa/Lagos"})
+def register(client, email="ilias@example.com", password="StrongPass123", name="Ilias Test", approve=True):
+    """Signs up. The first account is the owner and is signed in. Later accounts wait for approval; with
+    approve=True (what older tests expect) the test approves them straight away and signs them in."""
+    r = client.post("/api/auth/register", json={"full_name": name, "email": email, "password": password, "timezone": "Africa/Lagos"})
+    if approve and r.status_code == 201 and r.json().get("status") == "pending":
+        with engine.begin() as c:
+            c.execute(text("UPDATE users SET approved_at = now() WHERE lower(email) = :e"), {"e": email.lower()})
+        r2 = client.post("/api/auth/login", json={"email": email, "password": password})
+        assert r2.status_code == 200, r2.text
+        r2.status_code = 201
+        return r2
+    return r
 
 
 @pytest.fixture

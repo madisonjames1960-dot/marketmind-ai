@@ -361,7 +361,7 @@ def _narrative(payload: dict, provider) -> tuple[str, str]:
 
 def _notify(db: Session, report: WeeklyReport, prev: WeeklyReport | None) -> None:
     p = report.payload
-    users = db.scalars(select(User.id).where(User.is_active.is_(True))).all()
+    users = db.scalars(select(User.id).where(User.is_active.is_(True), User.approved_at.is_not(None))).all()
     msgs = []
     if report.kind in ("weekly", "refresh", "manual"):
         title = {"weekly": "Weekly outlook ready", "refresh": "Weekly outlook refreshed", "manual": "Outlook updated"}[report.kind]

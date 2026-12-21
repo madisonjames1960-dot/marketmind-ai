@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
 from app.core.logging import log
 from app.models import AIConversation, AIMessage, User
+from app.core.platform import check_limit
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -115,6 +116,7 @@ def delete_conversation(conversation_id: str, response: Response, user: User = D
 @router.post("/chat", response_model=SendOut)
 def send(body: SendIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db),
          provider: Provider | None = Depends(get_provider)):
+    check_limit(db, user, "ai")
     text = body.message.strip()
     if not text:
         raise HTTPException(422, "Please type a message.")
@@ -137,6 +139,7 @@ STREAM_PING_S = 10  # a small "still working" line while the model thinks, so co
 @router.post("/chat/stream")
 def send_stream(body: SendIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db),
                 provider: Provider | None = Depends(get_provider)):
+    check_limit(db, user, "ai")
     """Same as /chat, but the answer arrives as it is written: one JSON object per line —
     agent, tool, text (a piece of the answer), ping, then done (the saved answer) or error."""
     text = body.message.strip()

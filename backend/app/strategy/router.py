@@ -20,6 +20,7 @@ from app.core.logging import log
 from app.market.universe import ASSET_CLASSES, UNIVERSE_BY_SYMBOL
 from app.models import AcademySource, BacktestRun, ModelInvocation, StrategyRules, StrategySpec, User
 from app.strategy import costs, data, engine, rules as R, runner, service, translate
+from app.core.platform import check_limit
 
 router = APIRouter(prefix="/lab", tags=["strategy lab"])
 
@@ -208,6 +209,7 @@ class RunIn(BaseModel):
 
 @router.post("/runs", status_code=201)
 def start_run(body: RunIn, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_limit(db, user, "lab")
     sp = _spec(db, user, body.spec_id)
     rl = service.latest_rules(db, sp.id)
     if not rl or rl.rules is None:

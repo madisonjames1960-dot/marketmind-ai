@@ -23,6 +23,7 @@ from app.models import BacktestRun, ConnectedAccount, MindActivation, MindDecisi
 from app.strategy import data, rules as R
 from app.trading import markets
 from app.trading import service as T
+from app.core.platform import check_limit
 
 router = APIRouter(prefix="/mind", tags=["market mind"])
 
@@ -127,6 +128,7 @@ class NewRun(BaseModel):
 
 @router.post("/runs", status_code=201)
 def new_run(body: NewRun, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_limit(db, user, "mind")
     m = _testable().get(body.symbol)
     if not m:
         raise HTTPException(422, "Market Mind can only study markets that have free past prices.")

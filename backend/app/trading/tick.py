@@ -132,6 +132,17 @@ def run(db: Session, user_id: uuid.UUID | None = None, seconds: float = 45.0, no
             db.rollback()
             out["skipped"].append(f"market mind {a.symbol}: {type(e).__name__}")
 
+    # 4c. signals for placing by hand (platform-wide; only in the public round)
+    if not user_id and time_left():
+        from app.signals import engine as signal_engine
+        try:
+            r = signal_engine.run(db, now, seconds=max(5.0, seconds - (_time.monotonic() - started)))
+            out["signals"] = {k: r[k] for k in ("new", "closed", "checked")}
+            out["skipped"] += r["skipped"]
+        except Exception as e:
+            db.rollback()
+            out["skipped"].append(f"signals: {type(e).__name__}")
+
     # 5. watcher
     users = {user_id} if user_id else set(db.scalars(select(ConnectedAccount.user_id).where(ConnectedAccount.access_mode == "live_trading")))
     _watcher_alerts(db, users, now)

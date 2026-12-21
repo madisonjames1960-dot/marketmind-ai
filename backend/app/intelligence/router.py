@@ -6,7 +6,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.ai.router import get_provider
-from app.auth.deps import client_ip, get_current_user
+from app.auth.deps import require_owner, client_ip, get_current_user
 from app.core import audit
 from app.core.config import get_settings
 from app.core.db import get_db
@@ -60,7 +60,7 @@ def score_detail(symbol: str, user: User = Depends(get_current_user), db: Sessio
 
 
 @router.post("/outlook/run")
-def run_now(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db), provider=Depends(get_provider)):
+def run_now(request: Request, user: User = Depends(require_owner), db: Session = Depends(get_db), provider=Depends(get_provider)):
     """Builds step by step: each call loads what the free limits allow (~45s), then builds when data is ready."""
     recent = db.scalar(select(WeeklyReport).where(WeeklyReport.generated_at > datetime.now(timezone.utc) - timedelta(minutes=10))
                        .order_by(WeeklyReport.generated_at.desc()).limit(1))

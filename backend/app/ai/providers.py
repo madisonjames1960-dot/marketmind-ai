@@ -65,7 +65,10 @@ class Provider:
 def _summarise_call(name: str, args: dict, result: dict) -> dict:
     data = result.get("data", result)
     ok = "error" not in data and data.get("available") is not False
-    return {"name": name, "args": args, "ok": ok}
+    out = {"name": name, "args": args, "ok": ok}
+    if isinstance(data, dict) and data.get("proposal_id"):  # the chat shows Approve / Reject buttons for this idea
+        out["proposal_id"] = str(data["proposal_id"])
+    return out
 
 
 class AnthropicProvider(Provider):
