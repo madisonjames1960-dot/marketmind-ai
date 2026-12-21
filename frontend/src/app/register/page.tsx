@@ -9,6 +9,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState("");
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -21,10 +22,15 @@ export default function RegisterPage() {
     setBusy(true);
     setError("");
     try {
-      await api("/auth/register", {
+      const r = await api<{ status?: string; message?: string }>("/auth/register", {
         method: "POST",
         body: { full_name: f.get("full_name"), email: f.get("email"), password, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
       });
+      if (r.status === "pending") {
+        setWaiting(r.message ?? "Your account waits for the owner's approval.");
+        setBusy(false);
+        return;
+      }
       router.replace("/app");
     } catch (err) {
       setError((err as Error).message);
@@ -32,8 +38,17 @@ export default function RegisterPage() {
     }
   }
 
+  if (waiting) {
+    return (
+      <AuthShell title="Thanks, you're on the list" subtitle="The owner approves every new account."
+        footer={<>Approved already? <Link href="/login" className="font-medium text-accent hover:underline">Log in</Link></>}>
+        <p className="rounded-xl border border-up/30 bg-up/10 p-4 text-sm leading-relaxed text-text">{waiting}</p>
+      </AuthShell>
+    );
+  }
+
   return (
-    <AuthShell title="Create your account" subtitle="Your account starts in safe research-only mode."
+    <AuthShell title="Create your account" subtitle="The owner approves new accounts. Yours starts in safe research-only mode."
       footer={<>Already have an account? <Link href="/login" className="font-medium text-accent hover:underline">Log in</Link></>}>
       <form onSubmit={onSubmit} className="space-y-4">
         <FormError message={error} />

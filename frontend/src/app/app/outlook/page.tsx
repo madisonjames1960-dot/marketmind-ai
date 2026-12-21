@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, ChevronDown, CircleSlash, ExternalLink, Info, RefreshCw, ShieldCheck, TrendingDown, TrendingUp, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUser } from "@/lib/user";
 
 type Comp = { points: number | null; max: number; why?: string; label?: string };
 type Score = { symbol: string; name: string; asset_class: string; total: number | null; coverage_pct: number; bias: string; regime: string | null;
@@ -136,6 +137,7 @@ function ScoreDetail({ symbol, onClose }: { symbol: string; onClose: () => void 
 }
 
 export default function OutlookPage() {
+  const { user } = useUser();
   const [data, setData] = useState<Latest | null>(null);
   const [err, setErr] = useState("");
   const [running, setRunning] = useState(false);
@@ -173,9 +175,11 @@ export default function OutlookPage() {
                : "Built every Sunday, refreshed Monday, updated daily — for every market, even ones you can't trade yet."}
           </p>
         </div>
-        <button onClick={run} disabled={running} className="inline-flex items-center gap-2 self-start rounded-xl border border-line bg-panel px-3.5 py-2 text-sm hover:border-faint disabled:opacity-60">
-          <RefreshCw className={`h-4 w-4 ${running ? "animate-spin" : ""}`} />{running ? "Working…" : "Update now"}
-        </button>
+        {user.is_owner && (
+          <button onClick={run} disabled={running} className="inline-flex items-center gap-2 self-start rounded-xl border border-line bg-panel px-3.5 py-2 text-sm hover:border-faint disabled:opacity-60">
+            <RefreshCw className={`h-4 w-4 ${running ? "animate-spin" : ""}`} />{running ? "Working…" : "Update now"}
+          </button>
+        )}
       </div>
       {progress && <p className="mt-4 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3 text-sm">{progress}</p>}
       {err && <p className="mt-4 rounded-xl border border-down/30 bg-down/10 px-4 py-3 text-sm text-down">{err}</p>}
@@ -185,7 +189,7 @@ export default function OutlookPage() {
         <div className="mt-8 rounded-2xl border border-line bg-panel p-8 text-center">
           <CalendarClock className="mx-auto h-8 w-8 text-accent" />
           <h2 className="mt-3 text-lg font-semibold">No report yet</h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted">The first one is built automatically on Sunday morning. You can build one now — loading every market takes about 5 minutes on the free data plan.</p>
+          <p className="mx-auto mt-2 max-w-md text-sm text-muted">The first one is built automatically on Sunday morning.{user.is_owner ? " You can build one now — loading every market takes about 5 minutes on the free data plan." : ""}</p>
           <p className="mt-2 text-xs text-faint">Market data ready: {data.data_ready} of {data.data_total}</p>
         </div>
       )}

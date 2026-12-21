@@ -107,3 +107,16 @@ New columns: `user_settings.max_drawdown_pct` (default 5), `max_losing_streak` (
 
 ## Migration `0010` (Tutor agent row)
 Adds the `tutor` row to `ai_agents` when it is missing. Older databases were made before the Tutor existed, so saving a Tutor answer failed with a foreign key error. New agents must always come with a migration like this one, because `0001` only seeds the agents that exist when a database is first made.
+
+
+## Dec 21 tables (migration 0011)
+
+| Table / column | Holds | Key rules |
+|---|---|---|
+| `users.approved_at`, `approved_by` | When the owner approved the account | NULL = waiting; waiting accounts can't sign in. The migration made the account with the most Market Mind studies (then most activity, then oldest) the owner and set every other existing account to member + waiting. |
+| `platform_settings` | One row: sign-ups open, most users, real money for others, signals on, daily limits | Only the owner changes it (Admin page) |
+| `push_subscriptions` | Devices that get phone alerts: browser push address and its public keys | Belongs to one user; dead ones are removed |
+| `signals` | Every signal: market, side, entry, stop-loss, take-profit, reason, proof, take-by time, result | Shared by all approved users. A trigger blocks deleting, changing prices, or changing a finished signal |
+| `signal_responses` | Each user's "took it" / "skipped" and the size shown | One per user per signal |
+| `trade_proposals.signal_id` | The signal a chat-prepared trade came from | Approving it counts as "took it" |
+| `user_settings.signal_balance`, `signal_alerts` | Balance used for signal sizes, alerts on/off | Each user's own |

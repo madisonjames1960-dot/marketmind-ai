@@ -198,6 +198,22 @@ def new_idea(body: Idea, request: Request, user: User = Depends(get_current_user
     return {"proposal": T.proposal_view(p, acct), "position": T.position_view(db, pos, acct) if pos else None}
 
 
+@router.get("/trading/proposals/{pid}")
+def get_idea(pid: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One idea, for the Approve / Reject card under a chat answer."""
+    p = _proposal(db, user, pid)
+    if p.status == "waiting" and p.expires_at <= T.utcnow():
+        T.reject(db, user, p, by="expired")
+        db.commit()
+    acct = db.get(ConnectedAccount, p.account_id)
+    out = T.proposal_view(p, acct)
+    if p.signal_id:
+        from app.models import Signal
+        s = db.get(Signal, p.signal_id)
+        out["signal"] = {"strategy": s.strategy_name, "proof": s.proof, "regime": s.regime} if s else None
+    return {"proposal": out}
+
+
 @router.post("/trading/proposals/{pid}/approve")
 def approve(pid: str, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     p = _proposal(db, user, pid)

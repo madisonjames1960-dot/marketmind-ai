@@ -53,6 +53,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 | 6 Broker connections (MT5 PC connector; Binance, Bybit, OKX via Frankfurt gateway; paper account; read-only) | ✅ live and live-checked 20 Dec (gateway switched on; the owner's own MT5/exchange accounts not added yet) |
 | 7 Trading + risk engine + emergency stop + journal (paper, demo, locked real money) | ✅ live and live-checked 20 Dec with pretend money (demo/real orders not yet run against a real broker) |
 | 8 Market Mind — adaptive multi-strategy engine (library, market types, evidence choice, NO TRADE, walk-forward vs rivals, health, 3 extra risk limits) | ✅ live and live-checked 20 Dec (no market proven yet) |
+| Dec 21: approved users, Admin, daily limits, signals, phone alerts, chat "trade today" | built and tested on branch `approved-users-signals`; not live until the owner says so |
 | Later: AI accuracy tracking | not started |
 
 ## Phase 4 — MarketMind Academy (built 19–20 Dec)
@@ -121,6 +122,15 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - Chat text: numbered steps keep their numbers, indented points stay inside their step, `---` shows as a line, `>` lines read normally.
 - Possible next step only if still slow: set `GEMINI_MODEL` on marketmind-api to a model that currently answers (the default `gemini-2.5-flash` returned 404 on 20 Dec; it is now skipped automatically after the first try on each warm server).
 
+## Dec 21 — Approved users, signals, phone alerts, "I want to trade today"
+- Owner asked (21 Dec): let other people sign up like Forex AI with him approving each, give accurate signals people place by hand, and let him tell the chat "I want to trade today" so it gets a trade ready that he approves or rejects. Forex AI was not touched.
+- Code: `app/auth/router.py` (first account = owner; later ones wait), `app/auth/deps.py` (`require_owner`; waiting accounts refused), `app/admin/router.py` (`/api/admin/users`, `/approve`, `/active`, `/platform`), `app/admin/me.py` (`/api/me/limits`, `/api/me/push*`), `app/core/platform.py` (settings row, daily limits), `app/core/notify.py` (bell + Web Push), `app/core/vapid.py` (key maker), `app/signals/` (`engine.py`, `sizing.py`, `router.py` at `/api/signals`), AI tool `find_trade_now`, `GET /api/trading/proposals/{id}`. Migration `0011`.
+- Signals use only the OWNER's newest Market Mind study per market/timeframe; no price data is spent on markets without a proven study. The public trading tick (`/api/cron/trading-tick`) runs them; opening the Signals page asks for a check at most every 2 minutes. A cron-job.org job every 15 minutes keeps them on time.
+- Tick: only approved, active accounts get new strategy / Market Mind ideas; open trades are still looked after.
+- Website: `/app/signals`, `/app/admin` (owner only in the menu), `IdeaCard` under chat answers, waiting screen after sign-up, owner-only "Update now" on the Outlook, "Today's allowance" in Settings for members, `public/sw.js` + `manifest.webmanifest`.
+- Env to add on `marketmind-api` before phone alerts work: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (make with `python -m app.core.vapid`), optional `VAPID_SUBJECT` (defaults to the website address).
+- Tests: `test_users.py` (10), `test_signals.py` (8). 297 backend tests pass.
+
 ## Known limits and gotchas
 - Academy work only moves forward while an Academy page is open (no background worker on Vercel Hobby). It resumes when the page is opened again.
 - Gemini free tier: YouTube reading is a preview feature (8 h of video/day). Very long videos are read 20 minutes per step, up to 3 hours. Scanned PDFs over 14 MB can't be read by the AI (inline limit). Function responses are limited to ~4.5 MB, so originals can't be downloaded back through the API (they are only kept).
@@ -138,7 +148,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - The owner's other projects (Forex AI, Workflux, etc.) must never be touched.
 
 ## How to work
-1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (279 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
+1. `cd backend && pip install -r requirements-dev.txt` · start Postgres 16 **with pgvector** (`apt install postgresql-16-pgvector`) · create `marketmind` + `marketmind_test` DBs (user `marketmind`, password `devpass`, superuser locally so it can create the extension) · `alembic upgrade head` · `pytest` (297 tests must pass) · `cd gateway && pip install pynacl && pytest tests` (26).
 2. `cd frontend && npm install && npx tsc --noEmit && npx next build`.
 3. Build in small tested steps. Add tests for every feature (backend tests mock all outside services with `httpx.MockTransport`).
 4. Check pages in a real browser on desktop and phone width. The build workspace has no local browser (Playwright downloads are blocked), so signed-in pages are checked on the live site in the cloud browser (the owner's session was open there on 20 Dec), or the owner signs in through the app's secure sign-in form. Only pretend money in live checks.

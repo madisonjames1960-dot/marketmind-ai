@@ -172,3 +172,20 @@
 **Live check, Dec 20 (owner's account, real prices, after costs, 0.25% risk, $300):** 12 studies (EUR/USD, GBP/USD, USD/JPY, Gold, Bitcoin, Ethereum × 4 hours and daily). **None proven**: 11 "too few trades", Gold daily "no edge". Market Mind mostly stayed out. Examples on unseen data: Ethereum 4h — Market Mind 0 trades vs the fair rival −19.3R; Ethereum daily — 0 vs −8.9R; Gold daily — −2.4R (25 trades) vs −26.9R; EUR/USD 4h — 0 vs +1.1R. So it avoided most losses but has **not** shown it can make money: no improvement is claimed. Everything shows NO TRADE.
 
 **Known limits:** strict rules mean it rarely trades; with only ~3 years of 4-hour forex history (Twelve Data free plan) few market types reach 20 trades. A market can be re-studied about once a day. Crypto, stocks and funds are buy-only.
+
+
+## Dec 21 — Approved users, signals, phone alerts, "I want to trade today"
+
+| Feature | Status |
+|---|---|
+| Sign-ups wait for the owner's approval (first account on an empty site = owner). Sign-ups on/off, most users allowed, 5 sign-ups an hour from one place | ✅ Built and tested. ⏳ Not live yet |
+| Admin page (owner only): approve, block (signs out + emergency stop on), unblock; shows counts only, never keys, chats, files or trades | ✅ Built and tested. ⏳ Not live yet |
+| Daily limits for other users (AI questions 30, Academy 5, Lab tests 5, Market Mind studies 2); owner unlimited; shown in Settings | ✅ Built and tested |
+| Real money for other users: off by default (owner switch); checklist item + risk engine check | ✅ Built and tested |
+| Owner-only: rebuild the shared weekly report, gateway check | ✅ Built and tested |
+| Privacy: every private route refuses without an approved sign-in; two-user test tries every page and id both ways | ✅ Tested |
+| Signals: only from the owner's newest proven Market Mind study for the market type now; same account-free safety checks (stop side, stop distance, reward ≥ 1.5× risk after costs); NO TRADE = no signal; size per user from their own balance and risk; took/skipped; result followed (target, stop, strategy exit, time limit; stop first on a two-sided candle); record kept for good (trigger) | ✅ Built and tested with made-up prices. ⏳ No live signal yet (no proven study) |
+| Alerts: bell + Web Push (VAPID, free); iPhone needs Add to Home Screen | ✅ Built; real encryption tested against a local server. ⏳ Needs the VAPID keys on marketmind-api and a check on a real phone |
+| Chat "I want to trade today" (`find_trade_now`): prepares a trade from an open signal on the user's account; Approve / Reject card under the answer (real money asks again); NO TRADE when nothing qualifies | ✅ Built and tested (server). ⏳ Card checked only by build, not yet in a browser |
+
+**Tests:** 297 backend tests + 26 gateway tests pass. Website builds with no type errors. Sign-up → wait → approve → sign-in checked end to end through the website proxy locally.

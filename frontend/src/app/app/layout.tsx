@@ -59,7 +59,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const mobileMain = NAV.filter((n) => ["overview", "analyst", "outlook"].includes(n.key));
+  const nav = NAV.filter((n) => !n.ownerOnly || user.is_owner);
+  const mobileMain = nav.filter((n) => ["overview", "analyst", "signals"].includes(n.key));
 
   return (
     <UserCtx.Provider value={{ user, setUser }}>
@@ -68,7 +69,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line-soft bg-panel/60 lg:flex">
           <div className="flex items-center justify-between px-5 py-4"><Link href="/app"><Logo /></Link><Bell align="left" /></div>
           <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
-            {NAV.map((n) => {
+            {nav.map((n) => {
               const active = isActive(path, n.href);
               const locked = n.phase > CURRENT_PHASE;
               return (
@@ -130,7 +131,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <button onClick={() => setMoreOpen(false)} aria-label="Close" className="rounded-md p-1.5 text-muted"><X className="h-5 w-5" /></button>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                {NAV.map((n) => (
+                {nav.map((n) => (
                   <Link key={n.key} href={n.href}
                     className={`relative flex flex-col items-center gap-2 rounded-xl border p-3 text-center text-xs ${isActive(path, n.href) ? "border-accent/50 bg-accent-soft" : "border-line bg-panel-2"}`}>
                     <n.icon className="h-5 w-5 text-accent" />{n.label}

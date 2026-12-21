@@ -3,6 +3,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, Bot, History, Plus, Trash2, Wrench, X } from "lucide-react";
 import { Markdown } from "@/components/Markdown";
+import { IdeaCard } from "@/components/trading/IdeaCard";
 import { api, ApiError, type Conversation, type Message } from "@/lib/api";
 
 const TOOL_LABELS: Record<string, string> = {
@@ -15,14 +16,14 @@ const TOOL_LABELS: Record<string, string> = {
   search_knowledge_base: "Your Academy library", list_academy_sources: "Academy sources", get_strategy_spec: "Strategy form",
   calculate_position_size: "Position-size calculator", update_my_preferences: "Updated preferences",
   list_backtests: "Strategy Lab tests", get_backtest_result: "Strategy Lab result", get_market_mind: "Market Mind",
-  get_trading_status: "Trading status", get_trade_journal: "Journal", propose_trade: "Trade idea",
+  get_trading_status: "Trading status", get_trade_journal: "Journal", propose_trade: "Trade idea", find_trade_now: "Find a trade now",
 };
 
 const SUGGESTIONS = [
+  "I want to trade today. Find me a trade I can approve.",
   "How do I place a trade in MarketMind? Teach me step by step.",
   "Explain what a stop-loss is and why it matters.",
   "Which market should I focus on this week?",
-  "My account is $200. Entry 1.0850, stop 1.0820 on EUR/USD — what size?",
 ];
 
 type AiStatus = { connected: boolean; provider: string | null; tools: { name: string }[] };
@@ -256,6 +257,7 @@ function AnalystInner() {
                       </div>
                     )}
                     <div className={`text-[15px] leading-relaxed ${m.is_setup_mode ? "rounded-xl border border-warn/25 bg-warn/5 p-4" : ""}`}><Markdown text={m.content} /></div>
+                    {[...new Set((m.tool_calls ?? []).map((t) => t.proposal_id).filter((x): x is string => !!x))].map((pid) => <IdeaCard key={pid} id={pid} />)}
                   </div>
                 </div>
               ))}

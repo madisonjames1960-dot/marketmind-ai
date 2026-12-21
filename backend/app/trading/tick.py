@@ -104,7 +104,10 @@ def run(db: Session, user_id: uuid.UUID | None = None, seconds: float = 45.0, no
             out["skipped"].append(f"{pos.symbol}: {type(e).__name__}")
 
     # 4. strategies
-    for a in list(db.scalars(scope(select(StrategyActivation).where(StrategyActivation.active.is_(True)), StrategyActivation.user_id))):
+    # only people who may use MarketMind now (approved and not blocked) get new ideas; open trades above are still looked after
+    allowed = select(User.id).where(User.is_active.is_(True), User.approved_at.is_not(None))
+    for a in list(db.scalars(scope(select(StrategyActivation).where(StrategyActivation.active.is_(True),
+                                                                    StrategyActivation.user_id.in_(allowed)), StrategyActivation.user_id))):
         if not time_left():
             out["skipped"].append("time")
             break
@@ -119,7 +122,8 @@ def run(db: Session, user_id: uuid.UUID | None = None, seconds: float = 45.0, no
 
     # 4b. Market Mind
     from app.mind import live as mind_live
-    for a in list(db.scalars(scope(select(MindActivation).where(MindActivation.active.is_(True)), MindActivation.user_id))):
+    for a in list(db.scalars(scope(select(MindActivation).where(MindActivation.active.is_(True), MindActivation.user_id.in_(allowed)),
+                                   MindActivation.user_id))):
         if not time_left():
             out["skipped"].append("time")
             break

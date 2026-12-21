@@ -35,7 +35,7 @@ export async function api<T = unknown>(path: string, options: { method?: string;
   return data as T;
 }
 
-export type User = { id: string; email: string; full_name: string; role: string };
+export type User = { id: string; email: string; full_name: string; role: string; is_owner?: boolean; status?: string };
 
 export type Mode = { label: string; unlocks_in_phase: number; available: boolean; description: string };
 
@@ -66,7 +66,7 @@ export type Message = {
   agent_code: string | null;
   agent_name: string | null;
   is_setup_mode: boolean;
-  tool_calls: { name: string; args: Record<string, unknown>; ok: boolean }[];
+  tool_calls: { name: string; args: Record<string, unknown>; ok: boolean; proposal_id?: string }[];
   created_at: string;
 };
 

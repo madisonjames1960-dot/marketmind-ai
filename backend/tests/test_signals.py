@@ -234,3 +234,60 @@ def test_chat_prepares_a_trade_and_only_the_users_tap_places_it(client, market, 
         resp = db.scalar(select(SignalResponse))
         assert resp.action == "took" and resp.user_id == db.scalar(select(User.id).where(User.email == "friend@example.com"))
     assert acct
+
+
+def test_a_real_push_is_encrypted_and_signed(client, monkeypatch):
+    """Runs the real Web Push code (no fake sender) against a small local server."""
+    import base64
+    import os
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app.core import vapid
+    from app.core.config import get_settings
+    got = {}
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            got["auth"] = self.headers.get("Authorization", "")
+            got["encoding"] = self.headers.get("Content-Encoding", "")
+            got["body"] = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(201)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.handle_request, daemon=True).start()
+    pub, priv = vapid.generate()
+    s = get_settings()
+    monkeypatch.setattr(s, "vapid_public_key", pub)
+    monkeypatch.setattr(s, "vapid_private_key", priv)
+    browser = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()  # noqa: E731
+    sub = PushSubscription(endpoint=f"http://127.0.0.1:{srv.server_port}/push/x", p256dh=b64(browser), auth=b64(os.urandom(16)))
+    assert notify.push_ready() and notify._send(sub, '{"title":"Signal: BUY EUR/USD"}') == 201
+    assert got["auth"].startswith("vapid t=") and got["encoding"] == "aes128gcm" and b"EUR/USD" not in got["body"]
+
+
+def test_waiting_or_blocked_accounts_get_no_new_ideas_from_the_tick(client, market, monkeypatch):
+    """An account that isn't approved (or was blocked) keeps its open trades looked after but gets no new ideas."""
+    from app.trading import tick
+    from tests.test_mind import fake_signal, switch_on
+    register(client)
+    acct = paper(client)
+    client.patch("/api/settings", json={"operating_mode": "approval"})
+    fake_study()
+    fake_reading(monkeypatch)
+    fake_signal(monkeypatch)
+    switch_on(client, acct)
+    with SessionLocal() as db:
+        db.execute(text("UPDATE users SET approved_at = NULL"))
+        db.commit()
+        assert tick.run(db, None, now=NOW)["mind"] == 0
+        db.execute(text("UPDATE users SET approved_at = now()"))
+        db.commit()
+        assert tick.run(db, None, now=NOW)["mind"] == 1

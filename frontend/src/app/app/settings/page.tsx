@@ -29,6 +29,25 @@ function Choice({ value, current, onPick, label, sub }: { value: string; current
   );
 }
 
+type Limits = Record<string, { label: string; limit: number | null; used: number }>;
+
+function Allowance() {
+  const [l, setL] = useState<Limits | null>(null);
+  useEffect(() => { api<Limits>("/me/limits").then(setL).catch(() => setL(null)); }, []);
+  if (!l) return null;
+  return (
+    <Section title="Today's allowance" desc="The owner sets these so the free AI and price data last for everyone. They start again at midnight (UTC).">
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {Object.entries(l).map(([k, v]) => (
+          <li key={k} className="flex items-center justify-between rounded-xl border border-line bg-panel-2 px-3.5 py-2.5 text-sm">
+            <span className="text-muted">{v.label}</span><span className="num">{v.used} of {v.limit}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export default function SettingsPage() {
   const { user, setUser } = useUser();
   const [s, setS] = useState<Settings | null>(null);
@@ -130,6 +149,8 @@ export default function SettingsPage() {
           ))}
         </dl>
       </Section>
+
+      {!user.is_owner && <Allowance />}
 
       <Section title="Password" desc="Changing it logs out your other devices.">
         <form onSubmit={changePassword} className="grid gap-4 sm:grid-cols-2">
