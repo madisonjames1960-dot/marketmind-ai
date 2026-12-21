@@ -94,8 +94,8 @@ export default function AdminPage() {
                 <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{x.name}
                   <span className={`rounded-full border px-2 py-0.5 text-[11px] font-normal ${TONE[x.status]}`}>{LABEL[x.status]}</span></p>
                 <p className="truncate text-xs text-faint">{x.email}</p>
-                <p className="text-xs text-faint">Joined {day(x.joined_at)} · last in {day(x.last_login_at)} · {x.accounts} accounts
-                  {x.real_money_accounts ? ` · ${x.real_money_accounts} real money` : ""}{x.open_trades ? ` · ${x.open_trades} open trades` : ""}</p>
+                <p className="text-xs text-faint">Joined {day(x.joined_at)} · last in {day(x.last_login_at)} · {x.accounts} account{x.accounts === 1 ? "" : "s"}
+                  {x.real_money_accounts ? ` · ${x.real_money_accounts} real money` : ""}{x.open_trades ? ` · ${x.open_trades} open trade${x.open_trades === 1 ? "" : "s"}` : ""}</p>
               </div>
               {x.status !== "owner" && (
                 <div className="flex shrink-0 gap-2">
