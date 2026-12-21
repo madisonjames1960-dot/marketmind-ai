@@ -53,7 +53,7 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 | 6 Broker connections (MT5 PC connector; Binance, Bybit, OKX via Frankfurt gateway; paper account; read-only) | ✅ live and live-checked 20 Dec (gateway switched on; the owner's own MT5/exchange accounts not added yet) |
 | 7 Trading + risk engine + emergency stop + journal (paper, demo, locked real money) | ✅ live and live-checked 20 Dec with pretend money (demo/real orders not yet run against a real broker) |
 | 8 Market Mind — adaptive multi-strategy engine (library, market types, evidence choice, NO TRADE, walk-forward vs rivals, health, 3 extra risk limits) | ✅ live and live-checked 20 Dec (no market proven yet) |
-| Dec 21: approved users, Admin, daily limits, signals, phone alerts, chat "trade today" | built and tested on branch `approved-users-signals`; not live until the owner says so |
+| Dec 21: approved users, Admin, daily limits, signals, phone alerts, chat "trade today" | ✅ live 21 Dec (owner said "Put MarketMind live"); live-checked signed in: Admin, Signals (desktop + phone), chat NO TRADE. Not yet seen live: Approve/Reject card (needs a signal), alert on a real phone |
 | Later: AI accuracy tracking | not started |
 
 ## Phase 4 — MarketMind Academy (built 19–20 Dec)
@@ -128,7 +128,8 @@ once for `marketmind-api`, once for `marketmind-ai` and (when `gateway/` changed
 - Signals use only the OWNER's newest Market Mind study per market/timeframe; no price data is spent on markets without a proven study. The public trading tick (`/api/cron/trading-tick`) runs them; opening the Signals page asks for a check at most every 2 minutes. A cron-job.org job every 15 minutes keeps them on time.
 - Tick: only approved, active accounts get new strategy / Market Mind ideas; open trades are still looked after.
 - Website: `/app/signals`, `/app/admin` (owner only in the menu), `IdeaCard` under chat answers, waiting screen after sign-up, owner-only "Update now" on the Outlook, "Today's allowance" in Settings for members, `public/sw.js` + `manifest.webmanifest`.
-- Env to add on `marketmind-api` before phone alerts work: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (make with `python -m app.core.vapid`), optional `VAPID_SUBJECT` (defaults to the website address).
+- Env on `marketmind-api` (Production, set 21 Dec 10:30 UTC): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (Sensitive; made with `python -m app.core.vapid`). `VAPID_SUBJECT` defaults to the website address. Replacing the pair means every device must turn alerts on again.
+- Migration 0011 ran live 21 Dec: the owner's account (madisonjames1960 Gmail) is the only account and is the owner.
 - Tests: `test_users.py` (10), `test_signals.py` (8). 297 backend tests pass.
 
 ## Known limits and gotchas
